@@ -1,0 +1,38 @@
+# Local stack: Postgres, the API, and a one-off ingest.
+#   docker compose up -d db api
+#   docker compose run --rm ingest --brands CommBank,Westpac
+#   open http://localhost:8000/docs
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: radar
+      POSTGRES_PASSWORD: radar  # local development only
+      POSTGRES_DB: radar
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U radar"]
+      interval: 2s
+      retries: 20
+
+  api:
+    build: .
+    environment:
+      RADAR_DATABASE_URL: postgresql+psycopg://radar:radar@db:5432/radar
+    ports: ["8000:8000"]
+    depends_on:
+      db: { condition: service_healthy }
+
+  ingest:
+    build: .
+    entrypoint: ["radar-ingest"]
+    command: ["--brands", "CommBank,Westpac"]
+    environment:
+      RADAR_DATABASE_URL: postgresql+psycopg://radar:radar@db:5432/radar
+    depends_on:
+      db: { condition: service_healthy }
+    profiles: ["jobs"]
+
+volumes:
+  pgdata:

@@ -1,0 +1,57 @@
+{
+ "data": [
+  {
+   "dataHolderBrandId": "ffe2945b-e094-ea11-a831-000d3a8842e1",
+   "brandName": "Westpac",
+   "industries": [
+    "banking"
+   ],
+   "logoUri": "https://banking.westpac.com.au/wbc/banking/Themes/Default/Desktop/WBC/Core/Images/logo_white_bg.png.ce5c4c19ec61b56796f0e218fc8329c558421fd8.png",
+   "publicBaseUri": "https://digital-api.westpac.com.au",
+   "abn": "33007457141",
+   "acn": "007457141",
+   "lastUpdated": "2026-09-02T10:52:06Z"
+  },
+  {
+   "dataHolderBrandId": "25233bad-e494-ea11-a831-000d3a8842e1",
+   "brandName": "CommBank",
+   "industries": [
+    "banking"
+   ],
+   "logoUri": "https://www.commbank.com.au/content/dam/commbank-assets/cba-stacked.jpg",
+   "publicBaseUri": "https://api.commbank.com.au/public",
+   "abn": "48123123124",
+   "lastUpdated": "2026-11-30T03:22:29Z"
+  },
+  {
+   "dataHolderBrandId": "fc9352a8-ad27-eb11-a834-000d3a8842e1",
+   "brandName": "ING BANK (Australia) Ltd",
+   "industries": [
+    "banking"
+   ],
+   "logoUri": "https://www.ing.com.au/img/logos/ING_Primary_Logo_RGB.png",
+   "publicBaseUri": "https://id.ob.ing.com.au",
+   "abn": "24000893292",
+   "lastUpdated": "2026-09-02T10:51:27Z"
+  },
+  {
+   "dataHolderBrandId": "d64b7811-21bc-eb11-a823-000d3a884a20",
+   "brandName": "Macquarie Bank Limited",
+   "industries": [
+    "banking"
+   ],
+   "logoUri": "https://www.macquarie.com.au/assets/bfs/global/macquarie-logo_black.svg",
+   "publicBaseUri": "https://api.macquariebank.io",
+   "abn": "46008583542",
+   "acn": "008583542",
+   "lastUpdated": "2026-09-02T10:51:55Z"
+  }
+ ],
+ "links": {
+  "self": "x"
+ },
+ "meta": {
+  "totalRecords": 4,
+  "totalPages": 1
+ }
+}

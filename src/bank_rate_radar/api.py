@@ -1,0 +1,239 @@
+"""Read API over the ingested rates.
+
+uv run uvicorn bank_rate_radar.api:app --reload
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from functools import lru_cache
+from typing import Annotated, Literal
+
+from fastapi import Depends, FastAPI, HTTPException, Query
+from pydantic import BaseModel
+from sqlalchemy import and_, func, or_, select, text
+from sqlalchemy.engine import Engine
+
+from . import db
+from .config import get_settings
+
+app = FastAPI(
+    title="Bank Rate Radar",
+    description="Australian bank home-loan and savings rates from the Consumer Data Right APIs, with change history.",
+    version="0.1.0",
+)
+
+
+@lru_cache
+def _engine() -> Engine:
+    return db.make_engine(get_settings().database_url)
+
+
+def get_engine() -> Engine:
+    return _engine()
+
+
+EngineDep = Annotated[Engine, Depends(get_engine)]
+
+
+def _pct(v: Decimal | None) -> float | None:
+    return None if v is None else float(round(Decimal(v) * 100, 2))
+
+
+class Rate(BaseModel):
+    key: str
+    brand: str
+    product: str
+    category: str
+    rate_type: str
+    rate_percent: float
+    comparison_rate_percent: float | None
+    loan_purpose: str | None
+    repayment_type: str | None
+    term: str | None
+    tier: str | None
+    conditions: list[str]
+    last_changed_at: datetime
+
+
+class Change(BaseModel):
+    key: str
+    brand: str
+    product: str
+    rate_type: str
+    loan_purpose: str | None
+    repayment_type: str | None
+    term: str | None
+    observed_at: datetime
+    old_rate_percent: float
+    new_rate_percent: float
+    change_bps: int
+
+
+def _tier_label(row) -> str | None:
+    if not row.tier_name:
+        return None
+    lo, hi = row.tier_min, row.tier_max
+    if row.tier_unit == "PERCENT":
+        fmt = lambda v: f"{float(v) * 100:g}%"  # noqa: E731
+    else:
+        fmt = lambda v: f"{float(v):,.0f}"  # noqa: E731
+    span = " to ".join(fmt(v) for v in (lo, hi) if v is not None)
+    return f"{row.tier_name} {span}".strip()
+
+
+@app.get("/health")
+def health(engine: EngineDep) -> dict:
+    with engine.connect() as conn:
+        conn.execute(text("select 1"))
+    return {"status": "ok"}
+
+
+@app.get("/brands")
+def list_brands(engine: EngineDep) -> list[dict]:
+    with engine.connect() as conn:
+        rows = conn.execute(
+            select(db.brands.c.name, db.brands.c.last_ingested_at, db.brands.c.last_error).order_by(db.brands.c.name)
+        )
+        return [dict(r._mapping) for r in rows]
+
+
+@app.get("/rates", response_model=list[Rate])
+def list_rates(
+    engine: EngineDep,
+    category: str = "RESIDENTIAL_MORTGAGES",
+    rate_type: str | None = Query(None, description="VARIABLE, FIXED, BONUS, ..."),
+    loan_purpose: str | None = Query(None, description="OWNER_OCCUPIED or INVESTMENT"),
+    repayment_type: str | None = Query(None, description="PRINCIPAL_AND_INTEREST or INTEREST_ONLY"),
+    term: str | None = Query(None, description="Fixed or introductory period, e.g. P2Y"),
+    lvr: float | None = Query(None, gt=0, le=1, description="Loan-to-value ratio, e.g. 0.8 for 80%"),
+    kind: Literal["lending", "deposit"] | None = Query(
+        None, description="Default: deposit rates for savings and term deposits, lending rates otherwise"
+    ),
+    order: Literal["asc", "desc"] | None = Query(
+        None, description="Default: lowest first for loans, highest for deposits"
+    ),
+    limit: int = Query(20, ge=1, le=200),
+) -> list[Rate]:
+    r, b = db.rates, db.brands
+    conds = [r.c.active.is_(True), r.c.category == category]
+    for col, val in (
+        (r.c.rate_type, rate_type),
+        (r.c.loan_purpose, loan_purpose),
+        (r.c.repayment_type, repayment_type),
+        (r.c.term, term),
+    ):
+        if val:
+            conds.append(col == val)
+    if lvr is not None:
+        # Rates without an LVR tier apply at any LVR; LVR-tiered rates only inside their band.
+        # A band's minimum is exclusive (except 0): banks publish adjacent bands as 0.7-0.8 and
+        # 0.8-0.95, and a borrower at exactly 80% belongs to the first.
+        lvr_d = Decimal(str(lvr))
+        conds.append(
+            or_(
+                func.coalesce(r.c.tier_kind, "") != "LVR",
+                and_(
+                    or_(r.c.tier_min.is_(None), r.c.tier_min == 0, r.c.tier_min < lvr_d),
+                    or_(r.c.tier_max.is_(None), r.c.tier_max >= lvr_d),
+                ),
+            )
+        )
+    deposit_category = category in ("TRANS_AND_SAVINGS_ACCOUNTS", "TERM_DEPOSITS")
+    # Transaction accounts also carry overdraft (lending) rates; never rank those as savings.
+    conds.append(r.c.kind == (kind or ("deposit" if deposit_category else "lending")))
+    ascending = order == "asc" if order else not deposit_category
+    q = (
+        select(r, b.c.name.label("brand"))
+        .join(b, b.c.id == r.c.brand_id)
+        .where(and_(*conds))
+        .order_by(r.c.rate.asc() if ascending else r.c.rate.desc(), b.c.name, r.c.product_name)
+        .limit(limit)
+    )
+    with engine.connect() as conn:
+        return [
+            Rate(
+                key=row.key,
+                brand=row.brand,
+                product=row.product_name,
+                category=row.category,
+                rate_type=row.rate_type,
+                rate_percent=_pct(row.rate),
+                comparison_rate_percent=_pct(row.comparison_rate),
+                loan_purpose=row.loan_purpose,
+                repayment_type=row.repayment_type,
+                term=row.term,
+                tier=_tier_label(row),
+                conditions=row.conditions or [],
+                last_changed_at=row.last_changed_at,
+            )
+            for row in conn.execute(q)
+        ]
+
+
+@app.get("/changes", response_model=list[Change])
+def list_changes(
+    engine: EngineDep,
+    days: int = Query(30, ge=1, le=365),
+    category: str | None = None,
+    limit: int = Query(100, ge=1, le=500),
+) -> list[Change]:
+    r, b, c = db.rates, db.brands, db.rate_changes
+    since = datetime.now(UTC) - timedelta(days=days)
+    conds = [c.c.observed_at >= since]
+    if category:
+        conds.append(r.c.category == category)
+    q = (
+        select(
+            c, r.c.product_name, r.c.rate_type, r.c.loan_purpose, r.c.repayment_type, r.c.term, b.c.name.label("brand")
+        )
+        .join(r, r.c.key == c.c.rate_key)
+        .join(b, b.c.id == r.c.brand_id)
+        .where(and_(*conds))
+        .order_by(c.c.observed_at.desc(), b.c.name)
+        .limit(limit)
+    )
+    with engine.connect() as conn:
+        return [
+            Change(
+                key=row.rate_key,
+                brand=row.brand,
+                product=row.product_name,
+                rate_type=row.rate_type,
+                loan_purpose=row.loan_purpose,
+                repayment_type=row.repayment_type,
+                term=row.term,
+                observed_at=row.observed_at,
+                old_rate_percent=_pct(row.old_rate),
+                new_rate_percent=_pct(row.new_rate),
+                change_bps=int(round((Decimal(row.new_rate) - Decimal(row.old_rate)) * 10000)),
+            )
+            for row in conn.execute(q)
+        ]
+
+
+@app.get("/rates/{key}/history")
+def rate_history(key: str, engine: EngineDep) -> dict:
+    with engine.connect() as conn:
+        rate = conn.execute(select(db.rates).where(db.rates.c.key == key)).first()
+        if rate is None:
+            raise HTTPException(404, "Unknown rate key")
+        changes = conn.execute(
+            select(db.rate_changes).where(db.rate_changes.c.rate_key == key).order_by(db.rate_changes.c.observed_at)
+        )
+        return {
+            "key": key,
+            "product": rate.product_name,
+            "current_rate_percent": _pct(rate.rate),
+            "first_seen_at": rate.first_seen_at,
+            "active": rate.active,
+            "changes": [
+                {
+                    "observed_at": ch.observed_at,
+                    "old_rate_percent": _pct(ch.old_rate),
+                    "new_rate_percent": _pct(ch.new_rate),
+                }
+                for ch in changes
+            ],
+        }
