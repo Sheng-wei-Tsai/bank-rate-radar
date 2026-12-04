@@ -7,12 +7,12 @@ WORKDIR /app
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=uv.lock,target=uv.lock \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
-    uv sync --frozen --no-install-project --no-editable --no-dev
+    uv sync --frozen --no-install-project --no-editable --no-dev --extra postgres --extra server
 
 COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-editable --no-dev
+    uv sync --locked --no-editable --no-dev --extra postgres --extra server
 
 FROM python:3.13-slim
 RUN useradd --create-home --uid 10001 radar

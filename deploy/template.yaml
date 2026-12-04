@@ -1,0 +1,241 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Bank Rate Radar, low-cost: two Lambda functions (daily ingest, read API) and
+  the SQLite database as one object in S3. No database server, no NAT, no load
+  balancer. Deploy with deploy/deploy.sh.
+
+Parameters:
+  AlertEmail:
+    Type: String
+    Description: Where AWS Budgets sends cost alerts.
+  MonthlyBudgetUsd:
+    Type: Number
+    Default: 5
+    Description: Alert when the month's actual or forecast cost passes this.
+  Brands:
+    Type: String
+    Default: ""
+    Description: Comma-separated brands to ingest. Empty means every bank in the CDR Register.
+
+Resources:
+  DataBucket:
+    Type: AWS::S3::Bucket
+    # Keeps the rate history if the stack is deleted. Delete the bucket by hand to remove it.
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      # Each daily upload keeps the previous file as a backup for 30 days.
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-old-versions
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+
+  # --- daily ingest ---------------------------------------------------------
+
+  IngestRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: database-read-write
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub "${DataBucket.Arn}/radar.db"
+              # ListBucket turns a missing object into 404 (first run) instead of 403.
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt DataBucket.Arn
+
+  IngestLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-ingest"
+      RetentionInDays: 14
+
+  IngestFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: IngestLogs
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-ingest"
+      Runtime: python3.13
+      Architectures: [arm64]
+      Handler: bank_rate_radar.aws.ingest_handler
+      Code: ../build/lambda
+      Role: !GetAtt IngestRole.Arn
+      MemorySize: 1024
+      Timeout: 900
+      Environment:
+        Variables:
+          RADAR_BUCKET: !Ref DataBucket
+          RADAR_BRANDS: !Ref Brands
+
+  # One run a day; a failed run waits for tomorrow instead of retrying.
+  IngestInvokeConfig:
+    Type: AWS::Lambda::EventInvokeConfig
+    Properties:
+      FunctionName: !Ref IngestFunction
+      Qualifier: $LATEST
+      MaximumRetryAttempts: 0
+
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: scheduler.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: invoke-ingest
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt IngestFunction.Arn
+
+  DailyIngest:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Description: Ingest every bank's rates at 6am Brisbane time.
+      ScheduleExpression: cron(0 6 * * ? *)
+      ScheduleExpressionTimezone: Australia/Brisbane
+      FlexibleTimeWindow: { Mode: "OFF" }
+      Target:
+        Arn: !GetAtt IngestFunction.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        RetryPolicy:
+          MaximumRetryAttempts: 0
+
+  # --- read API ------------------------------------------------------------
+
+  ApiRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: database-read
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${DataBucket.Arn}/radar.db"
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt DataBucket.Arn
+
+  ApiLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-api"
+      RetentionInDays: 14
+
+  ApiFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: ApiLogs
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-api"
+      Runtime: python3.13
+      Architectures: [arm64]
+      Handler: bank_rate_radar.aws.api_handler
+      Code: ../build/lambda
+      Role: !GetAtt ApiRole.Arn
+      MemorySize: 512
+      Timeout: 15
+      Environment:
+        Variables:
+          RADAR_BUCKET: !Ref DataBucket
+
+  # A function URL is free (API Gateway is not). It is a public, read-only API.
+  ApiUrl:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !GetAtt ApiFunction.Arn
+      AuthType: NONE
+      Cors:
+        AllowOrigins: ["*"]
+        AllowMethods: [GET]
+
+  # Public function URLs need both permissions; the second is limited to URL calls.
+  ApiUrlPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ApiFunction
+      Action: lambda:InvokeFunctionUrl
+      Principal: "*"
+      FunctionUrlAuthType: NONE
+
+  ApiInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ApiFunction
+      Action: lambda:InvokeFunction
+      Principal: "*"
+      InvokedViaFunctionUrl: true
+
+  # --- cost guard ----------------------------------------------------------
+
+  CostBudget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: !Sub "${AWS::StackName}-monthly"
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: !Ref MonthlyBudgetUsd
+          Unit: USD
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 50
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref AlertEmail
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref AlertEmail
+
+Outputs:
+  ApiUrl:
+    Description: Public API, e.g. <url>rates?lvr=0.8
+    Value: !GetAtt ApiUrl.FunctionUrl
+  DataBucket:
+    Value: !Ref DataBucket
+  IngestFunction:
+    Value: !Ref IngestFunction

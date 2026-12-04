@@ -58,8 +58,8 @@ from the spec. Each one has a test that uses saved real responses.
 ## Run it
 
 ```bash
-uv sync
-uv run pytest                      # 27 tests, SQLite, no network
+uv sync --all-extras
+uv run pytest                      # 32 tests, SQLite, no network
 docker compose up -d db api        # Postgres + API on :8000
 docker compose run --rm ingest --brands "CommBank,Westpac"
 open http://localhost:8000/docs
@@ -68,6 +68,39 @@ open http://localhost:8000/docs
 Without Docker, point `RADAR_DATABASE_URL` at any Postgres (or `sqlite:///radar.db`)
 and run `uv run radar-ingest --brands CommBank,Westpac` and
 `uv run uvicorn bank_rate_radar.api:app`.
+
+## Deploy to AWS for about $0 a month
+
+```
+EventBridge Scheduler (6am Brisbane) ──► ingest Lambda ──► S3: radar.db (SQLite, versioned)
+                                                                  │ re-downloaded only when it changes
+                       anyone ──► Lambda function URL ──► API Lambda (FastAPI via Mangum, read-only)
+```
+
+The data is small (a few MB for every Australian bank) and has exactly one
+writer, once a day. So the database is a single SQLite file in S3 rather than a
+database server. That removes the parts of a typical AWS setup that cost money
+even when idle: RDS, a NAT gateway, a load balancer. The API is a Lambda
+function URL, which unlike API Gateway is free. The same code runs on Postgres
+in Docker and CI.
+
+| Piece | Choice | Why |
+|---|---|---|
+| Database | SQLite object in S3, versioned, old versions kept 30 days | One writer a day; every upload is also a backup |
+| Ingest | Lambda, 15 min limit, retries off, stops early to save its work | A timed-out run still uploads what it stored |
+| API | Lambda function URL, read-only SQLite copy in `/tmp` | Checks S3 at most every 5 minutes; keeps serving its copy if S3 is unreachable |
+| Cost guard | AWS Budgets email at 50% of US$5, and on forecast over | Surprises show up early |
+| Logs | 14-day retention | Unlimited retention is the classic slow cost leak |
+
+```bash
+aws configure                      # or aws sso login
+ALERT_EMAIL=you@example.com deploy/deploy.sh
+aws lambda invoke --function-name bank-rate-radar-ingest --invocation-type Event /dev/null   # first load
+```
+
+`deploy/build.sh` fetches Linux arm64 wheels with uv, so no Docker is needed.
+To remove everything: `aws cloudformation delete-stack --stack-name bank-rate-radar`,
+then delete the data bucket (kept on purpose, it holds the rate history).
 
 ## API
 
@@ -82,11 +115,13 @@ and run `uv run radar-ingest --brands CommBank,Westpac` and
 
 ## Tests and CI
 
-- 27 tests: the CDR client (version negotiation, paging, retries), the
+- 32 tests: the CDR client (version negotiation, paging, retries), the
   normaliser on **real saved responses** from CommBank and ING, storage
-  semantics, and ingest-to-API end to end against a fake CDR.
+  semantics, ingest-to-API end to end against a fake CDR, and the AWS Lambda
+  handlers against a mocked S3 (moto).
 - CI runs the suite twice: on SQLite and on a real Postgres service. It also
-  lints, checks formatting and builds the Docker image. CI never calls the banks.
+  lints, checks formatting, builds the Docker image and the Lambda bundle, and
+  validates the CloudFormation template. CI never calls the banks.
 
 ## Known limitations
 
@@ -100,7 +135,6 @@ and run `uv run radar-ingest --brands CommBank,Westpac` and
 
 ## Next
 
-- Scheduled daily ingest of all 115 brands (AWS: ECS Fargate scheduled task + RDS Postgres).
 - A small front end with rate-change charts.
 - Alerts when a bank moves its rates.
 

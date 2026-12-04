@@ -1,7 +1,7 @@
 [project]
 name = "bank-rate-radar"
 version = "0.1.0"
-description = "Add your description here"
+description = "Australian bank rates from the Consumer Data Right APIs, with change history"
 readme = "README.md"
 authors = [
     { name = "SHENG-WEI TSAI", email = "henry88002605@gmail.com" }
@@ -10,11 +10,16 @@ requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.165.1",
     "httpx>=0.29.0",
-    "psycopg[binary]>=3.3.9",
     "pydantic-settings>=2.16.4",
     "sqlalchemy>=2",
-    "uvicorn[standard]>=0.55.0",
 ]
+
+# Extras keep each deployment small: Docker needs Postgres and a server,
+# the Lambda zip needs neither (it reads a SQLite file and boto3 is built in).
+[project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.3.9"]
+server = ["uvicorn[standard]>=0.55.0"]
+lambda = ["mangum>=0.19"]
 
 [project.scripts]
 radar-ingest = "bank_rate_radar.ingest:main"
@@ -25,6 +30,8 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "boto3>=1.44.19",
+    "moto[s3]>=5.2.6",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "ruff>=0.17.6",
