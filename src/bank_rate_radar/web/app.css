@@ -1,11 +1,11 @@
 :root {
   --bg: #f6f7f9; --card: #fff; --ink: #15202b; --muted: #5b6672; --line: #e2e6ea;
-  --accent: #0b6e4f; --accent-ink: #fff; --up: #b42318; --down: #0b6e4f; --tag: #eef2f5;
+  --accent: #0b6e4f; --accent-ink: #fff; --error: #b42318; --tag: #eef2f5;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #0f1419; --card: #161d24; --ink: #e6ebf0; --muted: #9aa6b2; --line: #26313c;
-          --accent: #3fb68b; --accent-ink: #0f1419; --up: #f97066; --down: #3fb68b; --tag: #1f2a34; }
+          --accent: #3fb68b; --accent-ink: #0f1419; --error: #f97066; --tag: #1f2a34; }
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -40,10 +40,10 @@ h1 { margin: 0; font-size: 1.75rem; letter-spacing: -0.01em; }
 .more { padding: 0 14px 12px 3.6rem; font-size: 0.875rem; }
 .more h3 { font-size: 0.8125rem; margin: 0 0 4px; color: var(--muted); }
 .more ul { margin: 0; padding-left: 1.1rem; }
-.bps { font-weight: 650; font-variant-numeric: tabular-nums; }
-.bps { color: var(--ink); }  /* up is bad for a borrower, good for a saver: no colour judgement */
+/* Up is bad for a borrower and good for a saver, so no colour judgement. */
+.bps { font-weight: 650; font-variant-numeric: tabular-nums; color: var(--ink); }
 .empty, .error { padding: 16px; background: var(--card); border: 1px dashed var(--line); border-radius: 12px; }
-.error { color: var(--up); }
+.error { color: var(--error); }
 .foot { color: var(--muted); font-size: 0.8125rem; padding-top: 24px; padding-bottom: 32px; }
 .foot a { color: inherit; }
 @media (max-width: 560px) {

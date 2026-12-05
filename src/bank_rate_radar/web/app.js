@@ -55,11 +55,12 @@ function rateRow(rate, rank) {
 }
 
 function changeRow(ch) {
-  const up = ch.change_bps > 0;
+  // 0 bps happens when only the comparison rate moved.
+  const arrow = ch.change_bps > 0 ? "▲ " : ch.change_bps < 0 ? "▼ " : "";
   return el(
     "div",
     { class: "row change" },
-    el("span", { class: `bps ${up ? "up" : "down"}` }, `${up ? "▲" : "▼"} ${Math.abs(ch.change_bps)} bps`),
+    el("span", { class: "bps" }, `${arrow}${Math.abs(ch.change_bps)} bps`),
     el("span", { class: "who" }, el("strong", {}, ch.brand), el("span", { class: "product" }, ch.product),
       el("span", { class: "tags" }, el("span", { class: "tag" }, label(ch.rate_type)))),
     el("span", { class: "nums" }, el("span", { class: "rate" }, `${pct(ch.old_rate_percent)} → ${pct(ch.new_rate_percent)}`),
@@ -67,16 +68,26 @@ function changeRow(ch) {
   );
 }
 
+// Latest request per results box: an older, slower answer must not replace a newer one.
+const latest = new Map();
+
+// Resolves true when the results were shown, false when loading failed.
 async function show(target, load, render, empty) {
   const box = $(target);
+  const ticket = (latest.get(target) ?? 0) + 1;
+  latest.set(target, ticket);
   box.setAttribute("aria-busy", "true");
   try {
     const items = await load();
+    if (latest.get(target) !== ticket) return true;
     box.replaceChildren(...(items.length ? items.map(render) : [el("p", { class: "empty" }, empty)]));
+    return true;
   } catch (err) {
-    box.replaceChildren(el("p", { class: "error" }, `Could not load rates (${err.message}). Try again shortly.`));
+    if (latest.get(target) !== ticket) return true;
+    box.replaceChildren(el("p", { class: "error" }, `Could not load rates (${err.message}). Switch tabs or change a filter to try again.`));
+    return false;
   } finally {
-    box.removeAttribute("aria-busy");
+    if (latest.get(target) === ticket) box.removeAttribute("aria-busy");
   }
 }
 
@@ -109,7 +120,8 @@ function selectTab(tab) {
   const name = tab.id.replace("tab-", "");
   if (!loaded.has(name)) {
     loaded.add(name);
-    loaders[name]();
+    // Forget a failed load, so coming back to the tab tries again.
+    loaders[name]().then((ok) => ok || loaded.delete(name));
   }
 }
 

@@ -65,3 +65,33 @@ def test_zero_percent_lending_rates_are_not_ranked(engine):
     finally:
         app.dependency_overrides.pop(get_engine)
     assert [r["rate_percent"] for r in rates] == [6.1]
+
+
+def test_zero_percent_deposit_rates_stay_listed_and_times_are_utc(engine):
+    """0% is a real savings rate (an everyday account), unlike a 0% home loan.
+
+    SQLite drops the time zone, so the API must mark times as UTC itself, or
+    browsers read them as local time and show them 10 hours off in Brisbane.
+    """
+    from datetime import UTC, datetime
+
+    from bank_rate_radar import db
+    from bank_rate_radar.api import get_engine
+    from bank_rate_radar.normalise import normalise_product
+
+    product = {
+        "productId": "s1",
+        "name": "Everyday",
+        "productCategory": "TRANS_AND_SAVINGS_ACCOUNTS",
+        "depositRates": [{"depositRateType": "VARIABLE", "rate": "0"}],
+    }
+    records, _ = normalise_product("cba", product)
+    with engine.begin() as conn:
+        db.store_rates(conn, "cba", "TRANS_AND_SAVINGS_ACCOUNTS", records, datetime.now(UTC))
+    app.dependency_overrides[get_engine] = lambda: engine
+    try:
+        rates = TestClient(app).get("/rates", params={"category": "TRANS_AND_SAVINGS_ACCOUNTS"}).json()
+    finally:
+        app.dependency_overrides.pop(get_engine)
+    assert [r["rate_percent"] for r in rates] == [0.0]
+    assert datetime.fromisoformat(rates[0]["last_changed_at"]).utcoffset() is not None

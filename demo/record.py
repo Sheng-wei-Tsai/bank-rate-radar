@@ -1,7 +1,7 @@
 """Record a short demo video of the web page, for pull requests.
 
-    uv run python demo/record.py --db /path/to/radar.db   # starts a local server on that data
-    uv run python demo/record.py --url http://localhost:8000
+    uv run --group demo python demo/record.py --db /path/to/radar.db   # starts a local server on that data
+    uv run --group demo python demo/record.py --url http://localhost:8000
 
 Writes demo/out/web-ui.webm. Each click target is outlined for a moment first,
 so a reviewer can follow what happens without sound or narration.
@@ -27,6 +27,8 @@ PAUSE_MS = 1100
 
 @contextmanager
 def local_server(db: Path):
+    if not db.is_file():  # SQLite would quietly create an empty database and the demo would hang
+        raise FileNotFoundError(db)
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -39,6 +41,8 @@ def local_server(db: Path):
     url = f"http://127.0.0.1:{port}"
     try:
         for _ in range(100):
+            if proc.poll() is not None:
+                raise RuntimeError(f"server exited with code {proc.returncode}")
             try:
                 if httpx.get(f"{url}/health", timeout=1).status_code == 200:
                     break
@@ -49,7 +53,10 @@ def local_server(db: Path):
         yield url
     finally:
         proc.terminate()
-        proc.wait(timeout=10)
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
 
 
 def point(page: Page, target: Locator) -> None:

@@ -68,7 +68,7 @@ from the spec. Each one has a test that uses saved real responses.
 
 ```bash
 uv sync --all-extras
-uv run pytest                      # 43 tests, SQLite, no network
+uv run pytest                      # 44 tests, SQLite, no network
 docker compose up -d db api        # Postgres + API on :8000
 docker compose run --rm ingest --brands "CommBank,Westpac"
 open http://localhost:8000/docs
@@ -131,12 +131,12 @@ ever sets it as text, and a strict Content-Security-Policy (no inline script, ow
 origin only) backs that up. Tests enforce both. Lending rates of 0% (fee-assistance
 products) are left out of rankings.
 
-`uv run python demo/record.py --db radar.db` records a short video walkthrough
+`uv run --group demo python demo/record.py --db radar.db` records a short video walkthrough
 with Playwright, used in pull requests.
 
 ## Tests and CI
 
-- 43 tests: the CDR client (version negotiation, paging, retries), the
+- 44 tests: the CDR client (version negotiation, paging, retries), the
   normaliser on **real saved responses** from CommBank and ING, storage
   semantics, ingest-to-API end to end against a fake CDR, and the AWS Lambda
   handlers against a mocked S3 (moto).

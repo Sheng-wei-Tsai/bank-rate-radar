@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import AfterValidator, BaseModel
 from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.engine import Engine
 
@@ -76,6 +76,20 @@ def _pct(v: Decimal | None) -> float | None:
     return None if v is None else float(round(Decimal(v) * 100, 2))
 
 
+def _as_utc(value: datetime) -> datetime:
+    """SQLite drops the time zone; every stored time is UTC, so say so in the JSON."""
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+UtcDatetime = Annotated[datetime, AfterValidator(_as_utc)]
+
+
+class Brand(BaseModel):
+    name: str
+    last_ingested_at: UtcDatetime | None
+    last_error: str | None
+
+
 class Rate(BaseModel):
     key: str
     brand: str
@@ -89,7 +103,7 @@ class Rate(BaseModel):
     term: str | None
     tier: str | None
     conditions: list[str]
-    last_changed_at: datetime
+    last_changed_at: UtcDatetime
 
 
 class Change(BaseModel):
@@ -100,7 +114,7 @@ class Change(BaseModel):
     loan_purpose: str | None
     repayment_type: str | None
     term: str | None
-    observed_at: datetime
+    observed_at: UtcDatetime
     old_rate_percent: float
     new_rate_percent: float
     change_bps: int
@@ -125,7 +139,7 @@ def health(engine: EngineDep) -> dict:
     return {"status": "ok"}
 
 
-@app.get("/brands")
+@app.get("/brands", response_model=list[Brand])
 def list_brands(engine: EngineDep) -> list[dict]:
     with engine.connect() as conn:
         rows = conn.execute(

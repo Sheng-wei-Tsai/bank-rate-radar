@@ -61,10 +61,13 @@ server = [
 ]
 
 [package.dev-dependencies]
+demo = [
+    { name = "playwright" },
+    { name = "uvicorn", extra = ["standard"] },
+]
 dev = [
     { name = "boto3" },
     { name = "moto", extra = ["s3"] },
-    { name = "playwright" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "ruff" },
@@ -83,10 +86,13 @@ requires-dist = [
 provides-extras = ["postgres", "server", "lambda"]
 
 [package.metadata.requires-dev]
+demo = [
+    { name = "playwright", specifier = ">=1.65.3" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.55.0" },
+]
 dev = [
     { name = "boto3", specifier = ">=1.44.19" },
     { name = "moto", extras = ["s3"], specifier = ">=5.2.6" },
-    { name = "playwright", specifier = ">=1.65.3" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-asyncio", specifier = ">=1.5.0" },
     { name = "ruff", specifier = ">=0.17.6" },
