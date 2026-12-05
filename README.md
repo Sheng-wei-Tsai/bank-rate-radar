@@ -39,6 +39,10 @@ from the spec. Each one has a test that uses saved real responses.
 | **Adjacent LVR bands share an edge** (0.70–0.80 and 0.80–0.95), so a borrower at exactly 80% matched two bands. | Treat a band's minimum as exclusive (except 0). Tested at 50%, 70%, 80%, 85% and 96%. |
 | **Transaction accounts carry overdraft rates.** A naive "best savings rate" query ranked CommBank business accounts first at 17.93%: that's overdraft *interest charged*, not paid. | Deposit categories rank deposit rates only; lending categories rank lending rates. |
 | **`additionalValue` changes meaning by rate type.** It's a duration (`P1Y`) for fixed and introductory rates, but a sentence of bonus conditions for BONUS rates. | Only ISO 8601 durations become `term`; text is never parsed as a term. |
+| **Running all 115 banks found more.** Two Register entries (RACQ, Traditional Credit Union) have only an `interimId`, and that one missing field stopped every bank's ingest. | Fall back to `interimId`; any unexpected error is now that bank's failure only. |
+| **Banks ignore the category filter.** AMP listed home loans under `TERM_DEPOSITS`, so the same rate was stored twice. | Keep only products whose own `productCategory` matches the request. |
+| **Banks reorder their lists between requests.** MoveBank's twin fixed rates (same fields, different values) swapped keys, faking 26 rate changes a minute apart. | Number twin rates in a stable order, not listing order. A repeat run now reports 0 false changes. |
+| **Some published rates are impossible.** Traditional Credit Union lists savings rates of 25%, 50% and 100%. | Skip deposit rates over 15% and loan rates over 50%, and count them. |
 | **Restricted offers look like normal ones.** Westpac's veterans-only loan (3.25%) has no structured flag; the restriction is free text under eligibility type `OTHER`. | Each rate carries its product's eligibility conditions in the API response. They're shown, not guessed at (see limitations). |
 
 ## Design choices
