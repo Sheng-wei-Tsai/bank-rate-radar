@@ -111,6 +111,9 @@ aws lambda invoke --function-name bank-rate-radar-ingest --invocation-type Event
 To remove everything: `aws cloudformation delete-stack --stack-name bank-rate-radar`,
 then delete the data bucket (kept on purpose, it holds the rate history).
 
+AWS is the only host. `vercel.json` turns off Vercel's automatic Git deployments,
+because a connected Vercel project would try to build the API without its data.
+
 ## API
 
 | Endpoint | What it answers |
