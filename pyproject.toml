@@ -29,6 +29,8 @@ requires = ["uv_build>=0.13.8,<0.14.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
+# Only for demo/record.py: uv run --group demo python demo/record.py
+demo = ["playwright>=1.65.3", "uvicorn[standard]>=0.55.0"]
 dev = [
     "boto3>=1.44.19",
     "moto[s3]>=5.2.6",

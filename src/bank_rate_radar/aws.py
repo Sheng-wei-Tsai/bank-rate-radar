@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import tempfile
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -44,6 +45,11 @@ def _s3():
     import boto3
 
     return boto3.client("s3")
+
+
+def _scratch(name: str) -> Path:
+    """A file in the temp dir: /tmp on Lambda, private to this execution environment."""
+    return Path(tempfile.gettempdir()) / name
 
 
 def _location() -> tuple[str, str]:
@@ -107,7 +113,7 @@ def ingest_handler(event: dict, context: Any) -> dict:
     bucket, key = _location()
     names = [n.strip() for n in os.environ.get("RADAR_BRANDS", "").split(",") if n.strip()] or None
     budget = context.get_remaining_time_in_millis() / 1000 - UPLOAD_RESERVE_SECONDS
-    return ingest(_s3(), bucket, key, Path("/tmp/radar.db"), names, budget)
+    return ingest(_s3(), bucket, key, _scratch("radar.db"), names, budget)
 
 
 # --- API --------------------------------------------------------------------
@@ -179,5 +185,5 @@ def api_handler(event: dict, context: Any) -> dict:
     global _api
     if _api is None:
         bucket, key = _location()
-        _api = build_api_handler(Snapshot(_s3(), bucket, key, Path("/tmp/radar-ro.db")))
+        _api = build_api_handler(Snapshot(_s3(), bucket, key, _scratch("radar-ro.db")))
     return _api(event, context)

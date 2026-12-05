@@ -8,10 +8,12 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from functools import lru_cache
+from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query
-from pydantic import BaseModel
+from fastapi.responses import Response
+from pydantic import AfterValidator, BaseModel
 from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.engine import Engine
 
@@ -23,6 +25,39 @@ app = FastAPI(
     description="Australian bank home-loan and savings rates from the Consumer Data Right APIs, with change history.",
     version="0.1.0",
 )
+
+
+WEB = Path(__file__).parent / "web"
+PAGES = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/app.css": ("app.css", "text/css; charset=utf-8"),
+}
+# The page loads only its own files and calls only this API. Bank data is shown as
+# text, and this policy blocks any injected script even if that ever slipped.
+SECURITY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+        "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "public, max-age=300",
+}
+
+
+def _page(path: str):
+    name, media_type = PAGES[path]
+    body = (WEB / name).read_bytes()
+
+    def serve() -> Response:
+        return Response(body, media_type=media_type, headers=SECURITY_HEADERS)
+
+    return serve
+
+
+for _path in PAGES:
+    app.add_api_route(_path, _page(_path), methods=["GET"], include_in_schema=False)
 
 
 @lru_cache
@@ -41,6 +76,20 @@ def _pct(v: Decimal | None) -> float | None:
     return None if v is None else float(round(Decimal(v) * 100, 2))
 
 
+def _as_utc(value: datetime) -> datetime:
+    """SQLite drops the time zone; every stored time is UTC, so say so in the JSON."""
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+UtcDatetime = Annotated[datetime, AfterValidator(_as_utc)]
+
+
+class Brand(BaseModel):
+    name: str
+    last_ingested_at: UtcDatetime | None
+    last_error: str | None
+
+
 class Rate(BaseModel):
     key: str
     brand: str
@@ -54,7 +103,7 @@ class Rate(BaseModel):
     term: str | None
     tier: str | None
     conditions: list[str]
-    last_changed_at: datetime
+    last_changed_at: UtcDatetime
 
 
 class Change(BaseModel):
@@ -65,10 +114,12 @@ class Change(BaseModel):
     loan_purpose: str | None
     repayment_type: str | None
     term: str | None
-    observed_at: datetime
+    observed_at: UtcDatetime
     old_rate_percent: float
     new_rate_percent: float
     change_bps: int
+    old_comparison_rate_percent: float | None = None
+    new_comparison_rate_percent: float | None = None
 
 
 def _tier_label(row) -> str | None:
@@ -90,7 +141,7 @@ def health(engine: EngineDep) -> dict:
     return {"status": "ok"}
 
 
-@app.get("/brands")
+@app.get("/brands", response_model=list[Brand])
 def list_brands(engine: EngineDep) -> list[dict]:
     with engine.connect() as conn:
         rows = conn.execute(
@@ -142,7 +193,11 @@ def list_rates(
         )
     deposit_category = category in ("TRANS_AND_SAVINGS_ACCOUNTS", "TERM_DEPOSITS")
     # Transaction accounts also carry overdraft (lending) rates; never rank those as savings.
-    conds.append(r.c.kind == (kind or ("deposit" if deposit_category else "lending")))
+    wanted_kind = kind or ("deposit" if deposit_category else "lending")
+    conds.append(r.c.kind == wanted_kind)
+    if wanted_kind == "lending":
+        # A 0% "lending rate" is a subsidy or fee-assistance product, not a loan anyone can compare.
+        conds.append(r.c.rate > 0)
     ascending = order == "asc" if order else not deposit_category
     q = (
         select(r, b.c.name.label("brand"))
@@ -208,6 +263,8 @@ def list_changes(
                 old_rate_percent=_pct(row.old_rate),
                 new_rate_percent=_pct(row.new_rate),
                 change_bps=int(round((Decimal(row.new_rate) - Decimal(row.old_rate)) * 10000)),
+                old_comparison_rate_percent=_pct(row.old_comparison_rate),
+                new_comparison_rate_percent=_pct(row.new_comparison_rate),
             )
             for row in conn.execute(q)
         ]

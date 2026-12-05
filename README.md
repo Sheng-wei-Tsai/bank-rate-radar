@@ -12,7 +12,7 @@ project handles those differences and keeps a history, so you can ask
 *"what's the cheapest owner-occupied variable rate at 80% LVR?"* or
 *"which banks moved rates this week?"*
 
-**Live API (AWS Lambda, Sydney):** [interactive docs](https://pcvaw5j25zdp2wkfwloe6i66tq0xdivl.lambda-url.ap-southeast-2.on.aws/docs) ·
+**Live (AWS Lambda, Sydney):** [rates page](https://pcvaw5j25zdp2wkfwloe6i66tq0xdivl.lambda-url.ap-southeast-2.on.aws/) · [API docs](https://pcvaw5j25zdp2wkfwloe6i66tq0xdivl.lambda-url.ap-southeast-2.on.aws/docs) ·
 [cheapest owner-occupied variable at 80% LVR](https://pcvaw5j25zdp2wkfwloe6i66tq0xdivl.lambda-url.ap-southeast-2.on.aws/rates?loan_purpose=OWNER_OCCUPIED&repayment_type=PRINCIPAL_AND_INTEREST&rate_type=VARIABLE&lvr=0.8) ·
 [rate changes this week](https://pcvaw5j25zdp2wkfwloe6i66tq0xdivl.lambda-url.ap-southeast-2.on.aws/changes?days=7). Refreshed daily from all 115 banks in the CDR Register (about 22,700 rates).
 
@@ -68,7 +68,7 @@ from the spec. Each one has a test that uses saved real responses.
 
 ```bash
 uv sync --all-extras
-uv run pytest                      # 37 tests, SQLite, no network
+uv run pytest                      # 45 tests, SQLite, no network
 docker compose up -d db api        # Postgres + API on :8000
 docker compose run --rm ingest --brands "CommBank,Westpac"
 open http://localhost:8000/docs
@@ -121,10 +121,26 @@ then delete the data bucket (kept on purpose, it holds the rate history).
 | `GET /changes?days=7` | Every rate that moved in the last week, in basis points |
 | `GET /rates/{key}/history` | One rate's full change history |
 | `GET /brands` | Which banks were read, when, and any error |
+| `GET /` | The web page: home loans, savings, term deposits and rate changes |
+
+## Web page
+
+One HTML file, one script, one stylesheet, served by the same API (no build step,
+no framework). Bank data is untrusted input from 115 sources, so the page only
+ever sets it as text, and a strict Content-Security-Policy (no inline script, own
+origin only) backs that up. Tests enforce both. Lending rates of 0% (fee-assistance
+products) are left out of rankings.
+
+A short video walkthrough for pull requests is recorded with Playwright:
+
+```bash
+uv run --group demo playwright install chromium        # once per machine
+uv run --group demo python demo/record.py --db radar.db
+```
 
 ## Tests and CI
 
-- 37 tests: the CDR client (version negotiation, paging, retries), the
+- 45 tests: the CDR client (version negotiation, paging, retries), the
   normaliser on **real saved responses** from CommBank and ING, storage
   semantics, ingest-to-API end to end against a fake CDR, and the AWS Lambda
   handlers against a mocked S3 (moto).

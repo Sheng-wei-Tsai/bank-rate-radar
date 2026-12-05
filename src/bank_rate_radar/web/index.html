@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bank Rate Radar: Australian bank rates, updated daily</title>
+  <meta name="description" content="Home-loan, savings and term-deposit rates from every Australian bank's Consumer Data Right API, with rate changes.">
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <h1>Bank Rate Radar</h1>
+      <p class="lede">Rates from every Australian bank's own Consumer Data Right API, checked daily.</p>
+      <p class="status" id="status" aria-live="polite">Loading…</p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <nav class="tabs" role="tablist" aria-label="Rate type">
+      <button role="tab" id="tab-loans" aria-controls="panel-loans" aria-selected="true">Home loans</button>
+      <button role="tab" id="tab-savings" aria-controls="panel-savings" aria-selected="false" tabindex="-1">Savings</button>
+      <button role="tab" id="tab-deposits" aria-controls="panel-deposits" aria-selected="false" tabindex="-1">Term deposits</button>
+      <button role="tab" id="tab-changes" aria-controls="panel-changes" aria-selected="false" tabindex="-1">Rate changes</button>
+    </nav>
+
+    <section role="tabpanel" id="panel-loans" aria-labelledby="tab-loans">
+      <form class="filters" id="loan-filters">
+        <label>Purpose
+          <select name="loan_purpose">
+            <option value="OWNER_OCCUPIED">Owner occupied</option>
+            <option value="INVESTMENT">Investment</option>
+          </select>
+        </label>
+        <label>Repayments
+          <select name="repayment_type">
+            <option value="PRINCIPAL_AND_INTEREST">Principal and interest</option>
+            <option value="INTEREST_ONLY">Interest only</option>
+          </select>
+        </label>
+        <label>Rate
+          <select name="rate_type">
+            <option value="VARIABLE">Variable</option>
+            <option value="FIXED">Fixed</option>
+          </select>
+        </label>
+        <label class="term" hidden>Fixed for
+          <select name="term">
+            <option value="P1Y">1 year</option>
+            <option value="P2Y">2 years</option>
+            <option value="P3Y" selected>3 years</option>
+            <option value="P5Y">5 years</option>
+          </select>
+        </label>
+        <label>Loan to value (LVR)
+          <select name="lvr">
+            <option value="0.6">60%</option>
+            <option value="0.7">70%</option>
+            <option value="0.8" selected>80%</option>
+            <option value="0.9">90%</option>
+            <option value="0.95">95%</option>
+          </select>
+        </label>
+      </form>
+      <p class="hint">Lowest rate first. Open a row to see who the offer is for: some are limited to veterans, staff or new customers.</p>
+      <div id="loans" class="results"></div>
+    </section>
+
+    <section role="tabpanel" id="panel-savings" aria-labelledby="tab-savings" hidden>
+      <p class="hint">Highest rate first. Bonus and introductory rates have conditions: open a row to read them.</p>
+      <div id="savings" class="results"></div>
+    </section>
+
+    <section role="tabpanel" id="panel-deposits" aria-labelledby="tab-deposits" hidden>
+      <form class="filters" id="deposit-filters">
+        <label>Term
+          <select name="term">
+            <option value="P3M">3 months</option>
+            <option value="P6M">6 months</option>
+            <option value="P12M" selected>12 months</option>
+            <option value="P24M">2 years</option>
+          </select>
+        </label>
+      </form>
+      <div id="deposits" class="results"></div>
+    </section>
+
+    <section role="tabpanel" id="panel-changes" aria-labelledby="tab-changes" hidden>
+      <form class="filters" id="change-filters">
+        <label>Period
+          <select name="days">
+            <option value="7" selected>Last 7 days</option>
+            <option value="30">Last 30 days</option>
+          </select>
+        </label>
+      </form>
+      <div id="changes" class="results"></div>
+    </section>
+  </main>
+
+  <footer class="wrap foot">
+    <p>Source: each bank's public Consumer Data Right product data. Rates are shown as the bank published them.
+      General information only, not financial advice. Confirm with the bank before you decide.</p>
+    <p><a href="/docs">API docs</a> · <a href="https://github.com/Sheng-wei-Tsai/bank-rate-radar">Source code</a></p>
+  </footer>
+</body>
+</html>
