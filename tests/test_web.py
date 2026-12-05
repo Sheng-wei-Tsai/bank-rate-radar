@@ -95,3 +95,42 @@ def test_zero_percent_deposit_rates_stay_listed_and_times_are_utc(engine):
         app.dependency_overrides.pop(get_engine)
     assert [r["rate_percent"] for r in rates] == [0.0]
     assert datetime.fromisoformat(rates[0]["last_changed_at"]).utcoffset() is not None
+
+
+def test_changes_include_comparison_rates_for_comparison_only_moves(engine):
+    """A change of 0 bps means only the comparison rate moved; the page needs both values to say so."""
+    from datetime import UTC, datetime, timedelta
+
+    from bank_rate_radar import db
+    from bank_rate_radar.api import get_engine
+    from bank_rate_radar.normalise import normalise_product
+
+    def product(comparison: str) -> dict:
+        return {
+            "productId": "p1",
+            "name": "Basic Home Loan",
+            "productCategory": "RESIDENTIAL_MORTGAGES",
+            "lendingRates": [
+                {
+                    "lendingRateType": "VARIABLE",
+                    "rate": "0.061",
+                    "comparisonRate": comparison,
+                    "loanPurpose": "OWNER_OCCUPIED",
+                }
+            ],
+        }
+
+    now = datetime.now(UTC)
+    for at, comparison in ((now - timedelta(days=1), "0.0625"), (now, "0.0631")):
+        records, _ = normalise_product("cba", product(comparison))
+        with engine.begin() as conn:
+            db.store_rates(conn, "cba", "RESIDENTIAL_MORTGAGES", records, at)
+    app.dependency_overrides[get_engine] = lambda: engine
+    try:
+        changes = TestClient(app).get("/changes").json()
+    finally:
+        app.dependency_overrides.pop(get_engine)
+    assert len(changes) == 1
+    ch = changes[0]
+    assert ch["change_bps"] == 0
+    assert (ch["old_comparison_rate_percent"], ch["new_comparison_rate_percent"]) == (6.25, 6.31)

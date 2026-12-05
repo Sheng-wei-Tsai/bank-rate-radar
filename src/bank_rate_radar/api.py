@@ -118,6 +118,8 @@ class Change(BaseModel):
     old_rate_percent: float
     new_rate_percent: float
     change_bps: int
+    old_comparison_rate_percent: float | None = None
+    new_comparison_rate_percent: float | None = None
 
 
 def _tier_label(row) -> str | None:
@@ -261,6 +263,8 @@ def list_changes(
                 old_rate_percent=_pct(row.old_rate),
                 new_rate_percent=_pct(row.new_rate),
                 change_bps=int(round((Decimal(row.new_rate) - Decimal(row.old_rate)) * 10000)),
+                old_comparison_rate_percent=_pct(row.old_comparison_rate),
+                new_comparison_rate_percent=_pct(row.new_comparison_rate),
             )
             for row in conn.execute(q)
         ]
