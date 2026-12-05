@@ -9,9 +9,16 @@ rate can be tracked across daily ingests and its changes recorded.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+
+# Above these, a published rate is a data error, not an offer. Loans (credit cards,
+# overdrafts) sit around 20%; no Australian deposit pays near 15%. Traditional Credit
+# Union publishes savings rates of 25%, 50% and 100%, which looks like percentages
+# entered where fractions belong.
+MAX_RATE = {"lending": Decimal("0.5"), "deposit": Decimal("0.15")}
 
 ISO_DURATION = re.compile(r"^P(?!$)(\d+Y)?(\d+M)?(\d+W)?(\d+D)?(T(?=\d)(\d+H)?(\d+M)?(\d+S)?)?$")
 
@@ -89,6 +96,7 @@ def normalise_product(brand_id: str, product: dict) -> tuple[list[RateRecord], l
     records: list[RateRecord] = []
     problems: list[str] = []
     seen: dict[str, int] = {}
+    pending: list[tuple[str, tuple[str, Decimal], dict, dict]] = []
     product_id = product.get("productId", "")
     base = dict(
         brand_id=brand_id,
@@ -103,7 +111,7 @@ def normalise_product(brand_id: str, product: dict) -> tuple[list[RateRecord], l
 
     for kind, raw, rate_type in sources:
         rate = _decimal(raw.get("rate"))
-        if rate is None or rate < 0 or rate > 1:
+        if rate is None or rate < 0 or rate > MAX_RATE[kind]:
             problems.append(f"{product_id}: skipped {kind} rate with value {raw.get('rate')!r}")
             continue
         term = _term(raw.get("additionalValue"))
@@ -122,19 +130,34 @@ def normalise_product(brand_id: str, product: dict) -> tuple[list[RateRecord], l
                 tier_max=_decimal(tier.get("maximumValue")),
             )
             identity = _key(brand_id, product_id, *fields.values())
-            # Two rates can share every identity field (e.g. two BONUS rates with
-            # different conditions); number them in the order the bank lists them.
-            seen[identity] = seen.get(identity, 0) + 1
-            key = identity if seen[identity] == 1 else _key(identity, seen[identity])
-            records.append(
-                RateRecord(
-                    key=key,
-                    rate=rate,
-                    comparison_rate=_decimal(raw.get("comparisonRate")),
-                    tier_kind=tier_kind(fields["tier_name"], fields["tier_unit"]),
-                    conditions=conditions,
-                    **base,
-                    **fields,
-                )
+            # Order of twins below: everything the bank says about the rate except the value.
+            described = json.dumps(
+                {k: v for k, v in raw.items() if k not in ("rate", "comparisonRate", "tiers")},
+                sort_keys=True,
+                default=str,
             )
+            pending.append((identity, (described, rate), raw, fields))
+
+    # Two rates can share every identity field (e.g. two BONUS rates with different
+    # conditions). Number twins in a stable order, never the bank's listing order:
+    # some banks reorder their lists between requests, which made twins swap keys
+    # and show up as rate changes that never happened.
+    keys: dict[int, str] = {}
+    for i in sorted(range(len(pending)), key=lambda i: (pending[i][0], pending[i][1])):
+        identity = pending[i][0]
+        seen[identity] = seen.get(identity, 0) + 1
+        keys[i] = identity if seen[identity] == 1 else _key(identity, seen[identity])
+    for i, (_, (_, rate), raw, fields) in enumerate(pending):  # output keeps the bank's order
+        key = keys[i]
+        records.append(
+            RateRecord(
+                key=key,
+                rate=rate,
+                comparison_rate=_decimal(raw.get("comparisonRate")),
+                tier_kind=tier_kind(fields["tier_name"], fields["tier_unit"]),
+                conditions=conditions,
+                **base,
+                **fields,
+            )
+        )
     return records, problems

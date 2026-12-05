@@ -42,10 +42,25 @@ class BrandReport:
     versions: dict[str, int] = field(default_factory=dict)
 
 
+def brand_key(brand: dict) -> str:
+    """The Register's brand ID. A few older entries carry only an interimId."""
+    return brand.get("dataHolderBrandId") or brand["interimId"]
+
+
 async def _read_category(
     client: CdrClient, base: str, category: str, sem: asyncio.Semaphore, brand_id: str, report: BrandReport
 ) -> tuple[list[RateRecord], bool]:
-    summaries = await client.products(base, category)
+    listed = await client.products(base, category)
+    # Some banks ignore the category filter and list other categories' products too
+    # (AMP listed home loans under TERM_DEPOSITS). Those are read under their own category.
+    summaries = [p for p in listed if p.get("productCategory") in (None, category)]
+    if len(summaries) < len(listed):
+        log.info(
+            "%s: ignored %d products listed under %s from another category",
+            report.brand,
+            len(listed) - len(summaries),
+            category,
+        )
     complete = True
 
     async def one(pid: str) -> list[RateRecord]:
@@ -70,7 +85,7 @@ async def _read_category(
 async def ingest_brand(
     client: CdrClient, engine: Engine, brand: dict, categories: tuple[str, ...], concurrency: int
 ) -> BrandReport:
-    brand_id = brand["dataHolderBrandId"]
+    brand_id = brand_key(brand)
     base = brand["publicBaseUri"]
     report = BrandReport(brand=brand["brandName"])
     now = datetime.now(UTC)
@@ -89,6 +104,11 @@ async def ingest_brand(
             report.withdrawn += res.withdrawn
     except CdrError as exc:
         report.error = str(exc)
+    except Exception as exc:
+        # Anything unexpected at one bank (odd data, a network error) is that bank's
+        # failure only; it must never stop the others.
+        log.exception("brand %s failed", report.brand)
+        report.error = f"{type(exc).__name__}: {exc}"
     host = httpx.URL(base).host
     report.versions = {ep: v for (h, ep), v in client.negotiated.items() if h == host}
     with engine.begin() as conn:
@@ -114,7 +134,11 @@ async def run(
         registry = await client.brands(settings.register_url)
         wanted = {n.casefold() for n in brand_names} if brand_names else None
         selected = [
-            b for b in registry if b.get("publicBaseUri") and (wanted is None or b["brandName"].casefold() in wanted)
+            b
+            for b in registry
+            if b.get("publicBaseUri")
+            and (b.get("dataHolderBrandId") or b.get("interimId"))
+            and (wanted is None or b["brandName"].casefold() in wanted)
         ]
         if wanted:
             missing = wanted - {b["brandName"].casefold() for b in selected}

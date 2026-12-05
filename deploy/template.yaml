@@ -7,7 +7,8 @@ Description: >-
 Parameters:
   AlertEmail:
     Type: String
-    Description: Where AWS Budgets sends cost alerts.
+    Default: ""
+    Description: Where AWS Budgets sends cost alerts. Empty skips the budget.
   MonthlyBudgetUsd:
     Type: Number
     Default: 5
@@ -16,6 +17,9 @@ Parameters:
     Type: String
     Default: ""
     Description: Comma-separated brands to ingest. Empty means every bank in the CDR Register.
+
+Conditions:
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
 
 Resources:
   DataBucket:
@@ -205,6 +209,7 @@ Resources:
 
   CostBudget:
     Type: AWS::Budgets::Budget
+    Condition: HasAlertEmail
     Properties:
       Budget:
         BudgetName: !Sub "${AWS::StackName}-monthly"

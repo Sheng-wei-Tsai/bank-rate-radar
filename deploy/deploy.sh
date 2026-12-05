@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # Build and deploy the stack. Needs the AWS CLI signed in (aws configure / aws sso login).
-#   ALERT_EMAIL=you@example.com deploy/deploy.sh
+#   ALERT_EMAIL=you@example.com deploy/deploy.sh   (ALERT_EMAIL adds a US$5 budget alert)
 # Optional: STACK (default bank-rate-radar), AWS_REGION (default ap-southeast-2), BRANDS.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-: "${ALERT_EMAIL:?Set ALERT_EMAIL for budget alerts}"
 STACK="${STACK:-bank-rate-radar}"
 export AWS_REGION="${AWS_REGION:-ap-southeast-2}"
 ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
@@ -27,7 +26,7 @@ aws cloudformation package --template-file deploy/template.yaml \
   --s3-bucket "$ARTIFACTS" --output-template-file build/packaged.yaml >/dev/null
 aws cloudformation deploy --template-file build/packaged.yaml --stack-name "$STACK" \
   --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset \
-  --parameter-overrides AlertEmail="$ALERT_EMAIL" Brands="${BRANDS:-}"
+  --parameter-overrides AlertEmail="${ALERT_EMAIL:-}" Brands="${BRANDS:-}"
 
 aws cloudformation describe-stacks --stack-name "$STACK" \
   --query 'Stacks[0].Outputs[].[OutputKey,OutputValue]' --output table

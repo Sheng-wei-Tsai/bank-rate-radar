@@ -76,9 +76,26 @@ def test_bad_rate_values_are_skipped_and_reported():
         "lendingRates": [
             {"lendingRateType": "VARIABLE", "rate": "abc"},
             {"lendingRateType": "VARIABLE", "rate": "6.5"},  # a percent, not a fraction: out of range
+            {"lendingRateType": "VARIABLE", "rate": "1"},  # 100%: a real bank sent this
             {"lendingRateType": "VARIABLE", "rate": "0.065"},
         ],
     }
     records, problems = normalise_product("x", product)
     assert [r.rate for r in records] == [Decimal("0.065")]
-    assert len(problems) == 2
+    assert len(problems) == 3
+
+
+def test_deposit_rates_have_a_lower_ceiling_than_loans():
+    product = {
+        "productId": "s1",
+        "name": "S24 Business Transaction Account",
+        "productCategory": "TRANS_AND_SAVINGS_ACCOUNTS",
+        "depositRates": [
+            {"depositRateType": "VARIABLE", "rate": "0.25"},  # Traditional Credit Union, Dec 2026
+            {"depositRateType": "VARIABLE", "rate": "0.045"},
+        ],
+        "lendingRates": [{"lendingRateType": "VARIABLE", "rate": "0.1793"}],  # a real overdraft rate
+    }
+    records, problems = normalise_product("x", product)
+    assert sorted(r.rate for r in records) == [Decimal("0.045"), Decimal("0.1793")]
+    assert len(problems) == 1

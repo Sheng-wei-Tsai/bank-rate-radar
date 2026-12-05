@@ -12,6 +12,10 @@ project handles those differences and keeps a history, so you can ask
 *"what's the cheapest owner-occupied variable rate at 80% LVR?"* or
 *"which banks moved rates this week?"*
 
+**Live API (AWS Lambda, Sydney):** [interactive docs](https://pcvaw5j25zdp2wkfwloe6i66tq0xdivl.lambda-url.ap-southeast-2.on.aws/docs) ·
+[cheapest owner-occupied variable at 80% LVR](https://pcvaw5j25zdp2wkfwloe6i66tq0xdivl.lambda-url.ap-southeast-2.on.aws/rates?loan_purpose=OWNER_OCCUPIED&repayment_type=PRINCIPAL_AND_INTEREST&rate_type=VARIABLE&lvr=0.8) ·
+[rate changes this week](https://pcvaw5j25zdp2wkfwloe6i66tq0xdivl.lambda-url.ap-southeast-2.on.aws/changes?days=7). Refreshed daily from all 115 banks in the CDR Register (about 22,700 rates).
+
 ```
 CDR Register ──► list of banks (115 brands)
       │
@@ -52,14 +56,15 @@ from the spec. Each one has a test that uses saved real responses.
   each failure is recorded on that bank (`/brands` shows `last_error`).
 - **Polite by default.** At most 4 product-detail requests in flight per bank,
   exponential backoff on 429/5xx, `Retry-After` honoured.
-- **Values are validated, not guessed.** Rates outside 0–1 (e.g. a bank sending
-  `6.5` for 6.5%) are skipped and counted, never rescaled.
+- **Values are validated, not guessed.** Implausible rates (above 50% for loans or
+  15% for deposits, e.g. a bank sending `6.5` for 6.5%, or Traditional Credit Union's
+  published 25–100% savings rates) are skipped and counted, never rescaled.
 
 ## Run it
 
 ```bash
 uv sync --all-extras
-uv run pytest                      # 32 tests, SQLite, no network
+uv run pytest                      # 37 tests, SQLite, no network
 docker compose up -d db api        # Postgres + API on :8000
 docker compose run --rm ingest --brands "CommBank,Westpac"
 open http://localhost:8000/docs
@@ -87,7 +92,7 @@ in Docker and CI.
 | Piece | Choice | Why |
 |---|---|---|
 | Database | SQLite object in S3, versioned, old versions kept 30 days | One writer a day; every upload is also a backup |
-| Ingest | Lambda, 15 min limit, retries off, stops early to save its work | A timed-out run still uploads what it stored |
+| Ingest | Lambda, 15 min limit, retries off, stops early to save its work | All 115 banks take under 2 minutes; a timed-out run still uploads what it stored |
 | API | Lambda function URL, read-only SQLite copy in `/tmp` | Checks S3 at most every 5 minutes; keeps serving its copy if S3 is unreachable |
 | Cost guard | AWS Budgets email at 50% of US$5, and on forecast over | Surprises show up early |
 | Logs | 14-day retention | Unlimited retention is the classic slow cost leak |
@@ -115,7 +120,7 @@ then delete the data bucket (kept on purpose, it holds the rate history).
 
 ## Tests and CI
 
-- 32 tests: the CDR client (version negotiation, paging, retries), the
+- 37 tests: the CDR client (version negotiation, paging, retries), the
   normaliser on **real saved responses** from CommBank and ING, storage
   semantics, ingest-to-API end to end against a fake CDR, and the AWS Lambda
   handlers against a mocked S3 (moto).
