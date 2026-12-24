@@ -141,8 +141,10 @@ def test_rankings_have_opt_in_restrictions_and_plain_labels():
     html = (WEB / "index.html").read_text()
     js = (WEB / "app.js").read_text()
     assert html.count('type="checkbox" name="include_restricted"') == 3
-    assert html.count("Show restricted offers (staff, veterans and similar)") == 1
+    assert html.count("Show restricted and special-purpose loans") == 1
     assert html.count("Show business and restricted accounts") == 2
+    assert "values.include_special = form.elements.include_restricted.checked" in js
+    assert "rate.purpose_note" in js
     assert "80% (20% deposit)" in html and "comparison rate includes most fees" in html
     assert "one_per_product: true" in js and "Unusually high: confirm with the bank" in js
     assert "percentage points" in js and " bps" not in js

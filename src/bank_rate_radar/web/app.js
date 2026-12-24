@@ -27,15 +27,25 @@ async function api(path, params = {}) {
 }
 
 const pct = (v) => (v == null ? "—" : `${v.toFixed(2)}%`);
-const TERMS = { P1Y: "1 yr", P2Y: "2 yrs", P3Y: "3 yrs", P5Y: "5 yrs", P3M: "3 mths", P6M: "6 mths", P12M: "12 mths", P24M: "2 yrs" };
+function termLabel(term) {
+  if (term === "P365D") return "1 yr";
+  if (term === "P3M" || term === "P6M") return `${term[1]} mths`;
+  const match = /^P([1-9][0-9]{0,13})([YM])$/.exec(term);
+  if (!match) return term;
+  const years = Number(match[1]) / (match[2] === "M" ? 12 : 1);
+  if (!Number.isInteger(years)) return term;
+  return years === 1 ? "1 yr" : `${years} yrs`;
+}
+
 const label = (s) => (s ? s.toLowerCase().replaceAll("_", " ") : "");
 
 function rateRow(rate, rank) {
   const tags = el("span", { class: "tags" });
   if (rate.restricted) tags.append(el("span", { class: "tag warning" }, "Restricted"));
+  if (rate.purpose_note) tags.append(el("span", { class: "tag" }, rate.purpose_note));
   if (rate.unusual) tags.append(el("span", { class: "tag warning" }, "Unusually high: confirm with the bank"));
   if (rate.rate_type) tags.append(el("span", { class: "tag" }, label(rate.rate_type)));
-  if (rate.term) tags.append(el("span", { class: "tag" }, TERMS[rate.term] || rate.term));
+  if (rate.term) tags.append(el("span", { class: "tag" }, termLabel(rate.term)));
   if (rate.tier) tags.append(el("span", { class: "tag tier" }, rate.tier));
 
   if (rate.more_rates > 0) {
@@ -123,6 +133,7 @@ function ranking(target, form, params, empty) {
 function loadLoans() {
   const form = $("#loan-filters");
   const values = formValues(form);
+  values.include_special = form.elements.include_restricted.checked;
   const fixed = values.rate_type === "FIXED";
   form.querySelector(".term").hidden = !fixed;
   if (!fixed) delete values.term;
