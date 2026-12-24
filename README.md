@@ -1,4 +1,8 @@
+<img src="src/bank_rate_radar/web/logo.svg" alt="" width="72">
+
 # Bank Rate Radar
+
+**Bank rates, straight from the banks.**
 
 Tracks Australian home-loan and savings rates straight from the banks' own
 **Consumer Data Right (CDR)** product APIs, stores every rate change, and
@@ -30,12 +34,13 @@ each bank's /banking/products ──► product details ──► normalise ─�
 ## What real bank data taught me
 
 Everything below came from running the ingest against live bank APIs, not
-from the spec. Each one has a test that uses saved real responses.
+from the spec. Tests use saved responses and focused examples of bank wording.
 
 | Problem in the real data | What the code does |
 |---|---|
 | **Banks support different API versions per endpoint.** CommBank, Westpac, ING, Bendigo and BOQ serve the product *list* only at v5+ and product *detail* only at v7; some reject a version range outright with HTTP 406. | Ask with a range (`x-v` + `x-min-v`). On 406, retry once with the version the bank names in its `x-v` response header, then remember it per bank and endpoint ([`cdr.py`](src/bank_rate_radar/cdr.py)). |
 | **The same tier has many names.** "LVR", "LVR up to 70%", "LVR above 70% to 80%", "Loan to Value Ratio", "…max LVR 80% fixed rate". An exact match let 70%-band rates through for an 80% borrower. | Classify tiers at ingest (`tier_kind`: LVR, BALANCE, OTHER) from unit + name ([`normalise.py`](src/bank_rate_radar/normalise.py)). |
+| **Some banks put the LVR limit only in the product name.** Unity Bank's "Momentum Home Loan 60LVR" ranked second for an 80% borrower. BCU, P&N, Hume and others do the same. | When filtering by LVR, read the band from the name if the rate has no LVR tier. |
 | **Adjacent LVR bands share an edge** (0.70–0.80 and 0.80–0.95), so a borrower at exactly 80% matched two bands. | Treat a band's minimum as exclusive (except 0). Tested at 50%, 70%, 80%, 85% and 96%. |
 | **Transaction accounts carry overdraft rates.** A naive "best savings rate" query ranked CommBank business accounts first at 17.93%: that's overdraft *interest charged*, not paid. | Deposit categories rank deposit rates only; lending categories rank lending rates. |
 | **`additionalValue` changes meaning by rate type.** It's a duration (`P1Y`) for fixed and introductory rates, but a sentence of bonus conditions for BONUS rates. | Only ISO 8601 durations become `term`; text is never parsed as a term. |
@@ -43,7 +48,8 @@ from the spec. Each one has a test that uses saved real responses.
 | **Banks ignore the category filter.** AMP listed home loans under `TERM_DEPOSITS`, so the same rate was stored twice. | Keep only products whose own `productCategory` matches the request. |
 | **Banks reorder their lists between requests.** MoveBank's twin fixed rates (same fields, different values) swapped keys, faking 26 rate changes a minute apart. | Number twin rates in a stable order, not listing order. A repeat run now reports 0 false changes. |
 | **Some published rates are impossible.** Traditional Credit Union lists savings rates of 25%, 50% and 100%. | Skip deposit rates over 15% and loan rates over 50%, and count them. |
-| **Restricted offers look like normal ones.** Westpac's veterans-only loan (3.25%) has no structured flag; the restriction is free text under eligibility type `OTHER`. | Each rate carries its product's eligibility conditions in the API response. They're shown, not guessed at (see limitations). |
+| **Restricted offers look like normal ones.** Westpac's veterans-only loan (3.25%) has no structured flag; the restriction is free text under eligibility type `OTHER`. | The page hides likely restricted offers by default. Open a row to read the bank's conditions. |
+| **Bankwest Easy Saver listed 11.5% as a fixed deposit rate.** The competition-winner restriction appeared on the rate and tier, outside product eligibility. | Keep both sources of conditions, flag likely restricted offers and warn on deposit rates above 8%. |
 
 ## Design choices
 
@@ -68,7 +74,7 @@ from the spec. Each one has a test that uses saved real responses.
 
 ```bash
 uv sync --all-extras
-uv run pytest                      # 45 tests, SQLite, no network
+uv run pytest                      # 55 tests, SQLite, no network
 docker compose up -d db api        # Postgres + API on :8000
 docker compose run --rm ingest --brands "CommBank,Westpac"
 open http://localhost:8000/docs
@@ -122,9 +128,15 @@ because a connected Vercel project would try to build the API without its data.
 | `GET /rates?rate_type=FIXED&term=P2Y` | 2-year fixed rates |
 | `GET /rates?category=TRANS_AND_SAVINGS_ACCOUNTS` | Highest savings rates (deposit rates only) |
 | `GET /changes?days=7` | Every rate that moved in the last week, in basis points |
+| `GET /rates?include_restricted=false&one_per_product=true` | Exclude likely restricted offers and keep the best matching rate per brand and product name before applying `limit`. Defaults are `include_restricted=true` and `one_per_product=false`. |
 | `GET /rates/{key}/history` | One rate's full change history |
 | `GET /brands` | Which banks were read, when, and any error |
 | `GET /` | The web page: home loans, savings, term deposits and rate changes |
+
+Each `/rates` row includes `conditions` from the product, rate and tier,
+`restricted` (likely restricted access), `unusual` (deposit rate strictly above
+8%) and `more_rates` (other matching rows for that brand and product name
+after filtering, before grouping and limiting).
 
 ## Web page
 
@@ -143,7 +155,7 @@ uv run --group demo python demo/record.py --db radar.db
 
 ## Tests and CI
 
-- 45 tests: the CDR client (version negotiation, paging, retries), the
+- 55 tests: the CDR client (version negotiation, paging, retries), the
   normaliser on **real saved responses** from CommBank and ING, storage
   semantics, ingest-to-API end to end against a fake CDR, and the AWS Lambda
   handlers against a mocked S3 (moto).
@@ -156,9 +168,12 @@ uv run --group demo python demo/record.py --db radar.db
 - **BONUS rates are shown as published.** The CDR standard doesn't say clearly
   whether a bonus `rate` is the total or the extra on top of the base rate,
   and banks differ.
-- **Eligibility is free text.** There's no reliable way to filter out
-  veterans-only or staff-only offers without guessing, so conditions are
-  returned with each rate for a person to judge.
+- **Eligibility can be hard to spot.** A conservative text heuristic checks the
+  product name and published conditions when rates are read. For deposits,
+  business, trust, SMSF, farm management and school accounts are flagged by
+  name only. Ordinary deposits can also list businesses as eligible. The heuristic can miss
+  restricted offers or flag an open one. The page hides flagged offers by
+  default. Check the conditions with the bank before relying on a rate.
 - **Comparison rates** are passed through as published and not recalculated.
 
 ## Next

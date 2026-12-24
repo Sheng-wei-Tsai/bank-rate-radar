@@ -55,3 +55,44 @@ def test_missing_rates_are_withdrawn_only_after_a_complete_read(engine):
         active = conn.execute(select(db.rates.c.active).where(db.rates.c.key == recs[0].key)).scalar_one()
     assert full.withdrawn == 1
     assert active is False
+
+
+def test_rate_conditions_refresh_without_changing_keys_or_history(engine):
+    category = "TRANS_AND_SAVINGS_ACCOUNTS"
+    winners = "Available only to eligible winners of the Interesting Rates Competition."
+    new = {"rateApplicabilityType": "NEW_ACCOUNTS"}
+    fixed = {
+        "depositRateType": "FIXED",
+        "rate": "0.115",
+        "additionalValue": "P1Y",
+        "tiers": [{"name": "First"}, {"name": "Second"}],
+    }
+    product = {
+        "productId": "easy",
+        "name": "Easy Saver",
+        "productCategory": category,
+        "eligibility": [{"eligibilityType": "MIN_AGE", "additionalValue": "18"}],
+        "depositRates": [
+            fixed,
+            {
+                "depositRateType": "BONUS",
+                "rate": ".02",
+                "additionalValue": "Grow your balance",
+                "additionalInfo": "x" * 400,
+            },
+        ],
+    }
+    before, _ = normalise_product("cba", product)
+    fixed["additionalInfo"] = winners
+    fixed["applicabilityConditions"] = [{"rateApplicabilityType": "OTHER", "additionalInfo": winners}]
+    fixed["tiers"][0]["applicabilityConditions"] = [new, new]
+    after, _ = normalise_product("cba", product)
+    assert [r.key for r in before] == [r.key for r in after]
+    with engine.begin() as conn:
+        db.store_rates(conn, "cba", category, before, T0)
+        assert db.store_rates(conn, "cba", category, after, T0 + timedelta(days=1)).unchanged == 3
+        assert conn.execute(select(db.rate_changes)).all() == []
+        stored = conn.scalar(select(db.rates.c.conditions).where(db.rates.c.key == before[0].key))
+    assert stored == ["Min age: 18", winners, "New accounts"]
+    assert after[1].conditions == ("Min age: 18", winners)
+    assert after[2].conditions == ("Min age: 18", "x" * 300, "Grow your balance")

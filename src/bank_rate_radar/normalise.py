@@ -42,9 +42,7 @@ class RateRecord:
     tier_min: Decimal | None
     tier_max: Decimal | None
     tier_kind: str | None = None  # "LVR", "BALANCE" or "OTHER"; derived, not part of the key
-    # The product's eligibility conditions as the bank words them. CDR has no
-    # structured "restricted offer" flag (a veterans-only loan is eligibility
-    # type OTHER with free text), so these are shown, not interpreted.
+    # Product eligibility and rate-specific terms are descriptive, never part of the key.
     conditions: tuple[str, ...] = ()
 
 
@@ -84,6 +82,28 @@ def _conditions(product: dict) -> tuple[str, ...]:
         label = (e.get("eligibilityType") or "OTHER").replace("_", " ").capitalize()
         out.append(f"{label}: {text}"[:300] if text else label)
     return tuple(out)
+
+
+def _rate_conditions(eligibility: tuple[str, ...], raw: dict, tier: dict, rate_type: str) -> tuple[str, ...]:
+    out = list(eligibility)
+    out.append(str(raw.get("additionalInfo") or "").strip())
+    value = raw.get("additionalValue")
+    if rate_type == "BONUS" and isinstance(value, str) and not _term(value):
+        out.append(value.strip())
+    for source in (raw, tier):
+        items = source.get("applicabilityConditions") or []
+        # Woolworths Team Bank sends one object where the standard has a list.
+        for item in [items] if isinstance(items, dict) else items:
+            if not isinstance(item, dict):
+                continue
+            label = (item.get("rateApplicabilityType") or "OTHER").replace("_", " ").capitalize()
+            text = " ".join(str(item.get(k) or "").strip() for k in ("additionalValue", "additionalInfo")).strip()
+            # Banks often repeat additionalInfo verbatim under OTHER.
+            if label == "Other":
+                out.append(text)
+            else:
+                out.append(f"{label}: {text}" if text else label)
+    return tuple(dict.fromkeys(line[:300] for line in out if line))
 
 
 def _key(*parts: object) -> str:
@@ -130,6 +150,7 @@ def normalise_product(brand_id: str, product: dict) -> tuple[list[RateRecord], l
                 tier_max=_decimal(tier.get("maximumValue")),
             )
             identity = _key(brand_id, product_id, *fields.values())
+            fields["conditions"] = _rate_conditions(conditions, raw, tier, rate_type)
             # Order of twins below: everything the bank says about the rate except the value.
             described = json.dumps(
                 {k: v for k, v in raw.items() if k not in ("rate", "comparisonRate", "tiers")},
@@ -155,7 +176,6 @@ def normalise_product(brand_id: str, product: dict) -> tuple[list[RateRecord], l
                 rate=rate,
                 comparison_rate=_decimal(raw.get("comparisonRate")),
                 tier_kind=tier_kind(fields["tier_name"], fields["tier_unit"]),
-                conditions=conditions,
                 **base,
                 **fields,
             )
