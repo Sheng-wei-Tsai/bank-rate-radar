@@ -99,3 +99,16 @@ def test_deposit_rates_have_a_lower_ceiling_than_loans():
     records, problems = normalise_product("x", product)
     assert sorted(r.rate for r in records) == [Decimal("0.045"), Decimal("0.1793")]
     assert len(problems) == 1
+
+
+def test_conditions_sent_as_one_object_do_not_break_the_product():
+    """Woolworths Team Bank sends applicabilityConditions as an object, not a list; it failed the whole bank."""
+
+    def conditions(value):
+        rate = {"lendingRateType": "VARIABLE", "rate": "0.06", "applicabilityConditions": value}
+        product = {"productId": "p", "name": "Loan", "productCategory": "RESIDENTIAL_MORTGAGES", "lendingRates": [rate]}
+        return normalise_product("wtb", product)[0][0].conditions
+
+    assert conditions({"additionalInfoUri": "", "additionalInfo": ""}) == ()
+    assert conditions({"rateApplicabilityType": "NEW_CUSTOMER", "additionalInfo": ""}) == ("New customer",)
+    assert conditions(["unexpected text"]) == ()

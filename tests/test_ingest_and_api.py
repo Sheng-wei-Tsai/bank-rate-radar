@@ -158,3 +158,227 @@ def test_savings_ranking_ignores_overdraft_rates_and_shows_conditions(engine):
         app.dependency_overrides.clear()
     assert [r["rate_percent"] for r in rates] == [0.1]
     assert rates[0]["conditions"] == ["Min age: 18"]
+
+
+def test_restricted_offers_are_distinct_from_incidental_mentions():
+    from bank_rate_radar.api import is_restricted
+
+    for name in ("Staff Housing Loan", "Essential Worker Home Loan - Owner Occupier", "DHOAS Premier Low Rate"):
+        assert is_restricted(name, []), name
+    for condition in (
+        "Only available to AMP shareholders and AMP employees who apply directly through AMP Bank",
+        "Other: Product available only for members who meet a recognised ADF milestone.",
+        "You must have an existing home loan with us.",
+        "Available to essential workers only",
+        "Other: Restricted to eligible Australian Defence Force members",
+        "Other: Applicant must be eligible as per Department of Veterans' Affairs...",
+        "Available only to eligible winners of the Interesting Rates Competition",
+        "You must have or be approved for a Westpac home or investment loan with a minimum loan size of $150k",
+    ):
+        assert is_restricted("Standard", [condition]), condition
+    for condition in (
+        "Staff",  # SWSbank lists it beside Business, Natural person and Student on ordinary term deposits
+        "If applying through staff assisted channels",
+        "You must be a member. Membership is open to current or retired employees of the Australian education "
+        "sector or family members",
+        "Available for Parent Equity, Bridging, Land Rent Scheme (ACT only), Construction, or Defence Home "
+        "Ownership Assistance Scheme (DHOAS) loans",
+        "New accounts do not include funds previously invested with Defence Bank.",
+        "You must have a home loan with another lender to refinance.",
+        "Min age: 18",
+        "New customers",
+    ):
+        assert not is_restricted("Defence Bank", [condition]), condition
+
+
+def test_savings_filter_and_group_before_limit(engine):
+    from datetime import UTC, datetime
+
+    from bank_rate_radar.normalise import normalise_product
+
+    category = "TRANS_AND_SAVINGS_ACCOUNTS"
+    with engine.begin() as conn:
+        for brand, values in (("cba", [".115", ".081", ".08", ".08"]), ("ing", [".05"])):
+            records = []
+            for i, value in enumerate(values):
+                rate = {"depositRateType": "FIXED", "rate": value}
+                if i == 0 and brand == "cba":
+                    condition = {
+                        "rateApplicabilityType": "OTHER",
+                        "additionalInfo": "Available only to eligible winners of the Interesting Rates Competition",
+                    }
+                    rate["tiers"] = [{"applicabilityConditions": [condition]}]
+                rows, _ = normalise_product(
+                    brand,
+                    {"productId": str(i), "name": "Easy Saver", "productCategory": category, "depositRates": [rate]},
+                )
+                records.extend(rows)
+            db.store_rates(conn, brand, category, records, datetime.now(UTC))
+    app.dependency_overrides[get_engine] = lambda: engine
+    try:
+        client = TestClient(app)
+        params = {"category": category}
+        all_rows = client.get("/rates", params=params).json()
+        assert [r["rate_percent"] for r in all_rows] == [11.5, 8.1, 8, 8, 5]
+        assert all_rows[0]["restricted"] and all_rows[0]["more_rates"] == 3
+        assert [r["unusual"] for r in all_rows] == [True, True, False, False, False]
+        params.update(include_restricted=False, one_per_product=True, limit=2)
+        rows = client.get("/rates", params=params).json()
+        assert [(r["rate_percent"], r["more_rates"]) for r in rows] == [(8.1, 2), (5, 0)]
+        rows = client.get("/rates", params={**params, "order": "asc"}).json()
+        assert rows[1]["key"] == min(r["key"] for r in all_rows if r["rate_percent"] == 8)
+    finally:
+        app.dependency_overrides.pop(get_engine)
+
+
+def test_product_name_lvr_bands():
+    from decimal import Decimal
+
+    from bank_rate_radar.api import name_lvr_band
+
+    for name, low, high in [
+        ("OMG Home Loan (P&I) LVR<60", None, "0.6"),
+        ("Offset Home Loan LVR >60-80", "0.6", "0.8"),
+        ("Basic Inv Loan (P&I) LVR>70", "0.7", None),
+        ("CLASSIC HOME LOAN FIXED 1YR <60 LVR IO", None, "0.6"),
+        ("CLASSIC HOME LOAN VARIABLE 60-80 LVR IO", "0.6", "0.8"),
+        ("3YR >80-90 LVR IO", "0.8", "0.9"),
+        ("CLASSIC HOME LOAN VARIABLE >90 LVR PI", "0.9", None),
+        ("Choice Loan - LVR 60-70%", "0.6", "0.7"),
+        ("Choice Loan - LVR < 60%", None, "0.6"),
+        ("INVESTMENT LVR 80% (Interest Only)", None, "0.8"),
+        ("I/O (60%-80% LVR)", "0.6", "0.8"),
+        ("(80.01-90.00% LVR)", "0.8001", "0.9"),
+        ("(60.01 -80.00% LVR)", "0.6001", "0.8"),
+        ("P+I (up to 60%LVR)", None, "0.6"),
+        ("Occ I/O (<80% LVR)", None, "0.8"),
+        ("Momentum Home Loan 60LVR - Owner Occupied", None, "0.6"),
+        ("Home Loan 2 year 60-80lvr - Owner Occupied", "0.6", "0.8"),
+    ]:
+        assert name_lvr_band(name) == (Decimal(low) if low else None, Decimal(high) if high else None), name
+    for name in [
+        "Australian Government 5% Deposit Scheme",
+        "Low deposit home loan",
+        "FIXED 3YR",
+        "Home Loan 2.5% cashback",
+        "PLUS HOME LOAN VARIABLE >90 PI",
+        "LVR 1YR",
+        "LVR 2 year",
+        "LVR unknown",
+    ]:
+        assert name_lvr_band(name) is None, name
+
+
+def test_name_lvr_filter_precedes_count_and_limit_and_defers_to_tier(engine):
+    from datetime import UTC, datetime
+
+    from bank_rate_radar.normalise import normalise_product
+
+    category = "RESIDENTIAL_MORTGAGES"
+    records, _ = normalise_product(
+        "cba",
+        {
+            "productId": "1",
+            "name": "Momentum 60-80LVR",
+            "productCategory": category,
+            "lendingRates": [
+                {"lendingRateType": "VARIABLE", "rate": ".05"},
+                {
+                    "lendingRateType": "VARIABLE",
+                    "rate": ".06",
+                    "tiers": [{"name": "LVR", "unitOfMeasure": "PERCENT", "minimumValue": ".8", "maximumValue": ".9"}],
+                },
+            ],
+        },
+    )
+    with engine.begin() as conn:
+        db.store_rates(conn, "cba", category, records, datetime.now(UTC))
+    app.dependency_overrides[get_engine] = lambda: engine
+    try:
+        client = TestClient(app)
+
+        def ranked(**params):
+            rows = client.get("/rates", params={"limit": 1, **params}).json()
+            return [(r["rate_percent"], r["more_rates"]) for r in rows]
+
+        assert ranked() == [(5, 1)]
+        assert ranked(lvr=0.6) == []
+        assert ranked(lvr=0.8) == [(5, 0)]
+        assert ranked(lvr=0.85) == [(6, 0)]
+    finally:
+        app.dependency_overrides.pop(get_engine)
+
+
+def test_deposit_restrictions_only_use_product_names():
+    from bank_rate_radar.api import is_restricted
+
+    for name in [
+        "AMP Bank GO 12 Month Business Term Deposit",
+        "Business 10 Mth Special Offer",
+        "3 MTH FIXED TERM BUS",
+        "Business+ Saver",
+        "SMSF Term Deposits",
+        "Online Term Deposit (SMSF)",
+        "Online Term Deposit (Trust)",
+        "SELFMANAGED SUPER FUND",
+        "SELF-MANAGED SUPER FUND",
+        "Self-Managed Superfund Account",
+        "DIY Super Saver",
+        "Farm Management Deposit 12M (Interest at Maturity)",
+        "FARM MANAGEMENT DEP",
+        "Farm Management Account",
+        "INV - 12 Mth FMD Trf 6 Mthly",
+        "FIRSTBIZ ONLINE SAVER",
+        "Superannuation Savings Account",
+        "STAR SAVER CONTROLLED MONEY ACCOUNT (SOLICITORS ONLY)",
+        "Commercial Saver",
+        "School 30-90 Day Flexible Term Deposit",
+        "Preschool Savings Account",
+    ]:
+        assert is_restricted(name, [], kind="deposit"), name
+        assert not is_restricted(name, [], kind="lending"), name
+    for name in [
+        "Super Saver",
+        "Scoot Super Saver",
+        "U30 SUPER CHARGE Account",
+        "Super Youth Saver",
+        "Kids Club Savings",
+        "Christmas Club Account",
+        "Fixed Term Deposit - Personal",
+        "Term Deposit 12 months",
+        "INV - 12 Mth Capitalise",
+    ]:
+        assert not is_restricted(name, ["Personal, Business, Trust, SMSF"], kind="deposit"), name
+
+
+def test_business_deposit_is_tagged_and_filtered_before_limit(engine):
+    from datetime import UTC, datetime
+
+    from bank_rate_radar.normalise import normalise_product
+
+    category = "TERM_DEPOSITS"
+    records = []
+    for name, rate in [("Business Term Deposit", ".06"), ("INV - 12 Mth Capitalise", ".05")]:
+        rows, _ = normalise_product(
+            "cba",
+            {
+                "productId": name,
+                "name": name,
+                "productCategory": category,
+                "eligibility": [{"eligibilityType": "BUSINESS"}, {"eligibilityType": "INDIVIDUAL"}],
+                "depositRates": [{"depositRateType": "FIXED", "rate": rate}],
+            },
+        )
+        records.extend(rows)
+    with engine.begin() as conn:
+        db.store_rates(conn, "cba", category, records, datetime.now(UTC))
+
+    app.dependency_overrides[get_engine] = lambda: engine
+    try:
+        client = TestClient(app)
+        params = {"category": category, "limit": 1}
+        assert client.get("/rates", params=params).json()[0]["restricted"]
+        rows = client.get("/rates", params={**params, "include_restricted": False}).json()
+        assert [(r["rate_percent"], r["restricted"]) for r in rows] == [(5, False)]
+    finally:
+        app.dependency_overrides.pop(get_engine)

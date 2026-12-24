@@ -12,7 +12,8 @@ WEB = Path(__file__).parents[1] / "src" / "bank_rate_radar" / "web"
 
 
 @pytest.mark.parametrize(
-    ("path", "media"), [("/", "text/html"), ("/app.js", "text/javascript"), ("/app.css", "text/css")]
+    ("path", "media"),
+    [("/", "text/html"), ("/app.js", "text/javascript"), ("/app.css", "text/css"), ("/logo.svg", "image/svg+xml")],
 )
 def test_page_files_are_served_with_security_headers(path, media):
     res = TestClient(app).get(path)
@@ -134,3 +135,14 @@ def test_changes_include_comparison_rates_for_comparison_only_moves(engine):
     ch = changes[0]
     assert ch["change_bps"] == 0
     assert (ch["old_comparison_rate_percent"], ch["new_comparison_rate_percent"]) == (6.25, 6.31)
+
+
+def test_rankings_have_opt_in_restrictions_and_plain_labels():
+    html = (WEB / "index.html").read_text()
+    js = (WEB / "app.js").read_text()
+    assert html.count('type="checkbox" name="include_restricted"') == 3
+    assert html.count("Show restricted offers (staff, veterans and similar)") == 1
+    assert html.count("Show business and restricted accounts") == 2
+    assert "80% (20% deposit)" in html and "comparison rate includes most fees" in html
+    assert "one_per_product: true" in js and "Unusually high: confirm with the bank" in js
+    assert "percentage points" in js and " bps" not in js

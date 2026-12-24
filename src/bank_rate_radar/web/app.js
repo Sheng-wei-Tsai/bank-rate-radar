@@ -32,9 +32,15 @@ const label = (s) => (s ? s.toLowerCase().replaceAll("_", " ") : "");
 
 function rateRow(rate, rank) {
   const tags = el("span", { class: "tags" });
-  if (rate.rate_type && rate.rate_type !== "VARIABLE") tags.append(el("span", { class: "tag" }, label(rate.rate_type)));
+  if (rate.restricted) tags.append(el("span", { class: "tag warning" }, "Restricted"));
+  if (rate.unusual) tags.append(el("span", { class: "tag warning" }, "Unusually high: confirm with the bank"));
+  if (rate.rate_type) tags.append(el("span", { class: "tag" }, label(rate.rate_type)));
   if (rate.term) tags.append(el("span", { class: "tag" }, TERMS[rate.term] || rate.term));
   if (rate.tier) tags.append(el("span", { class: "tag tier" }, rate.tier));
+
+  if (rate.more_rates > 0) {
+    tags.append(el("span", { class: "tag" }, `+${rate.more_rates} other rate${rate.more_rates === 1 ? "" : "s"}`));
+  }
 
   const summary = el(
     "summary",
@@ -50,22 +56,31 @@ function rateRow(rate, rank) {
   );
   const conditions = rate.conditions.length
     ? el("ul", {}, ...rate.conditions.map((c) => el("li", {}, c)))
-    : el("p", {}, "No eligibility conditions published.");
-  return el("details", { class: "row" }, summary, el("div", { class: "more" }, el("h3", {}, "Who it's for"), conditions));
+    : el("p", {}, "No conditions listed here. Check with the bank.");
+  return el("details", { class: "row" }, summary, el("div", { class: "more" }, el("h3", {}, "Eligibility and rate conditions"), conditions));
 }
 
 function changeRow(ch) {
-  // A change row with 0 bps means only the comparison rate moved: say so, and show that move.
   const onlyComparison = ch.change_bps === 0;
-  const arrow = ch.change_bps > 0 ? "▲" : "▼";
-  const what = onlyComparison ? "Comparison rate changed" : `${arrow} ${Math.abs(ch.change_bps)} bps`;
-  const move = onlyComparison
-    ? `comparison ${pct(ch.old_comparison_rate_percent)} → ${pct(ch.new_comparison_rate_percent)}`
-    : `${pct(ch.old_rate_percent)} → ${pct(ch.new_rate_percent)}`;
+  const from = onlyComparison ? ch.old_comparison_rate_percent : ch.old_rate_percent;
+  const to = onlyComparison ? ch.new_comparison_rate_percent : ch.new_rate_percent;
+  const delta = onlyComparison ? (from == null || to == null ? 0 : to - from) : ch.change_bps / 100;
+  const points = Math.abs(delta).toFixed(2);
+  const what = el("span", { class: "points" });
+  if (onlyComparison) what.append("Comparison rate ");
+  if (delta) {
+    what.append(
+      el("span", { "aria-hidden": "true" }, `${delta > 0 ? "▲" : "▼"} ${points} points`),
+      el("span", { class: "sr-only" }, `${delta > 0 ? "increased" : "decreased"} by ${points} percentage points`),
+    );
+  } else {
+    what.append("changed");
+  }
+  const move = `${pct(from)} → ${pct(to)}`;
   return el(
     "div",
     { class: "row change" },
-    el("span", { class: "bps" }, what),
+    what,
     el("span", { class: "who" }, el("strong", {}, ch.brand), el("span", { class: "product" }, ch.product),
       el("span", { class: "tags" }, el("span", { class: "tag" }, label(ch.rate_type)))),
     el("span", { class: "nums" }, el("span", { class: "rate" }, move),
@@ -95,19 +110,33 @@ async function show(target, load, render, empty) {
 
 const formValues = (form) => Object.fromEntries(new FormData(form).entries());
 
+function ranking(target, form, params, empty) {
+  const filters = {
+    ...params,
+    include_restricted: form.elements.include_restricted.checked,
+    one_per_product: true,
+    limit: 20,
+  };
+  return show(target, () => api("/rates", filters), (r, i) => rateRow(r, i + 1), empty);
+}
+
 function loadLoans() {
   const form = $("#loan-filters");
   const values = formValues(form);
   const fixed = values.rate_type === "FIXED";
   form.querySelector(".term").hidden = !fixed;
   if (!fixed) delete values.term;
-  return show("#loans", () => api("/rates", { ...values, limit: 20 }), (r, i) => rateRow(r, i + 1), "No matching home loans.");
+  return ranking("#loans", form, values, "No matching home loans.");
 }
 
 const loaders = {
   loans: loadLoans,
-  savings: () => show("#savings", () => api("/rates", { category: "TRANS_AND_SAVINGS_ACCOUNTS", limit: 20 }), (r, i) => rateRow(r, i + 1), "No savings rates."),
-  deposits: () => show("#deposits", () => api("/rates", { category: "TERM_DEPOSITS", rate_type: "FIXED", ...formValues($("#deposit-filters")), limit: 20 }), (r, i) => rateRow(r, i + 1), "No term deposits for this term."),
+  savings: () => ranking("#savings", $("#savings-filters"), { category: "TRANS_AND_SAVINGS_ACCOUNTS" }, "No savings rates."),
+  deposits: () => {
+    const form = $("#deposit-filters");
+    return ranking("#deposits", form, { category: "TERM_DEPOSITS", rate_type: "FIXED", term: form.elements.term.value },
+      "No term deposits for this term.");
+  },
   changes: () => show("#changes", () => api("/changes", { ...formValues($("#change-filters")), limit: 100 }), changeRow, "No rate changes in this period."),
 };
 const loaded = new Set();
@@ -152,6 +181,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
   $("#loan-filters").addEventListener("change", loadLoans);
+  $("#savings-filters").addEventListener("change", loaders.savings);
   $("#deposit-filters").addEventListener("change", loaders.deposits);
   $("#change-filters").addEventListener("change", loaders.changes);
   loadStatus();

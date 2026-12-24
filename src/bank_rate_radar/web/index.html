@@ -5,14 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Bank Rate Radar: Australian bank rates, updated daily</title>
   <meta name="description" content="Home-loan, savings and term-deposit rates from every Australian bank's Consumer Data Right API, with rate changes.">
+  <meta name="theme-color" content="#0b3b2e">
+  <link rel="icon" href="/logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/app.css">
   <script src="/app.js" defer></script>
 </head>
 <body>
   <header class="top">
     <div class="wrap">
-      <h1>Bank Rate Radar</h1>
-      <p class="lede">Rates from every Australian bank's own Consumer Data Right API, checked daily.</p>
+      <p class="brand"><img src="/logo.svg" alt="" width="40" height="40">Bank Rate Radar</p>
+      <h1>Bank rates, straight from the banks.</h1>
+      <p class="lede">Compare home loans, savings and term deposits across Australia. Checked daily. No ads, no sponsored rankings.</p>
       <p class="status" id="status" aria-live="polite">Loading…</p>
     </div>
   </header>
@@ -53,22 +56,26 @@
             <option value="P5Y">5 years</option>
           </select>
         </label>
-        <label>Loan to value (LVR)
+        <label>Loan size vs home value (LVR)
           <select name="lvr">
-            <option value="0.6">60%</option>
-            <option value="0.7">70%</option>
-            <option value="0.8" selected>80%</option>
-            <option value="0.9">90%</option>
-            <option value="0.95">95%</option>
+            <option value="0.6">60% (40% deposit)</option>
+            <option value="0.7">70% (30% deposit)</option>
+            <option value="0.8" selected>80% (20% deposit)</option>
+            <option value="0.9">90% (10% deposit)</option>
+            <option value="0.95">95% (5% deposit)</option>
           </select>
         </label>
+        <label class="restricted"><input type="checkbox" name="include_restricted"> Show restricted offers (staff, veterans and similar)</label>
       </form>
-      <p class="hint">Lowest rate first. Open a row to see who the offer is for: some are limited to veterans, staff or new customers.</p>
+      <p class="hint">Lowest matching rate per product first. The comparison rate includes most fees. Open a row to check eligibility. Some restrictions may be missed.</p>
       <div id="loans" class="results"></div>
     </section>
 
     <section role="tabpanel" id="panel-savings" aria-labelledby="tab-savings" hidden>
-      <p class="hint">Highest rate first. Bonus and introductory rates have conditions: open a row to read them.</p>
+      <form class="filters" id="savings-filters">
+        <label class="restricted"><input type="checkbox" name="include_restricted"> Show business and restricted accounts</label>
+      </form>
+      <p class="hint">Highest matching rate per product first. Open a row to check bonus and introductory conditions. Some restrictions may be missed.</p>
       <div id="savings" class="results"></div>
     </section>
 
@@ -82,7 +89,9 @@
             <option value="P24M">2 years</option>
           </select>
         </label>
+        <label class="restricted"><input type="checkbox" name="include_restricted"> Show business and restricted accounts</label>
       </form>
+      <p class="hint">Highest matching rate per product first. Open a row to check conditions. Some restrictions may be missed.</p>
       <div id="deposits" class="results"></div>
     </section>
 
