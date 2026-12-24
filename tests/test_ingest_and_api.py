@@ -1,6 +1,7 @@
 """End to end: a fake CDR (serving real saved responses) -> ingest -> API."""
 
 import httpx
+import pytest
 from conftest import load
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -88,7 +89,8 @@ async def test_second_ingest_records_a_rate_change_and_the_api_reports_it(engine
         assert conn.execute(select(db.brands.c.last_error).where(db.brands.c.name == "Westpac")).scalar_one()
 
 
-def test_lvr_band_edges_match_one_band(engine):
+@pytest.mark.parametrize("whole_percent", [False, True])
+def test_lvr_band_edges_match_one_band(engine, whole_percent):
     # Westpac-style adjacent bands: "LVR up to 70%", "LVR 70% up to 80%", "LVR above 80%".
     from datetime import UTC, datetime
 
@@ -99,6 +101,12 @@ def test_lvr_band_edges_match_one_band(engine):
         ("LVR 70% up to 80%", "0.70", "0.80", "0.0620"),
         ("LVR above 80%", "0.80", "0.95", "0.0650"),
     ]
+    if whole_percent:
+        bands = [
+            ("1 year fixed", "1", "70", ".06"),
+            ("LVR", "70", "80", ".062"),
+            ("OO PI V 80-95", "80", "95", ".065"),
+        ]
     product = {
         "productId": "wbc-1",
         "name": "Flexi First",
@@ -124,6 +132,9 @@ def test_lvr_band_edges_match_one_band(engine):
         def at(lvr):
             return [r["rate_percent"] for r in client.get("/rates", params={"lvr": lvr}).json()]
 
+        if whole_percent:
+            assert at(0.01) == []
+            assert client.get("/rates").json()[0]["tier"] == "1 year fixed 1% to 70%"
         assert at(0.5) == [6.0]
         assert at(0.7) == [6.0]
         assert at(0.8) == [6.2]
@@ -163,7 +174,12 @@ def test_savings_ranking_ignores_overdraft_rates_and_shows_conditions(engine):
 def test_restricted_offers_are_distinct_from_incidental_mentions():
     from bank_rate_radar.api import is_restricted
 
-    for name in ("Staff Housing Loan", "Essential Worker Home Loan - Owner Occupier", "DHOAS Premier Low Rate"):
+    for name in (
+        "Team Member Home Loan",
+        "Staff Housing Loan",
+        "Essential Worker Home Loan - Owner Occupier",
+        "DHOAS Premier Low Rate",
+    ):
         assert is_restricted(name, []), name
     for condition in (
         "Only available to AMP shareholders and AMP employees who apply directly through AMP Bank",
@@ -269,7 +285,10 @@ def test_product_name_lvr_bands():
         assert name_lvr_band(name) is None, name
 
 
-def test_name_lvr_filter_precedes_count_and_limit_and_defers_to_tier(engine):
+@pytest.mark.parametrize(
+    "tier, fallback", [("LVR", []), ("OO PI V 80-90", [{"name": "LVR", "unitOfMeasure": "PERCENT"}])]
+)
+def test_name_lvr_filter_precedes_count_and_limit_and_defers_to_tier(engine, tier, fallback):
     from datetime import UTC, datetime
 
     from bank_rate_radar.normalise import normalise_product
@@ -282,11 +301,11 @@ def test_name_lvr_filter_precedes_count_and_limit_and_defers_to_tier(engine):
             "name": "Momentum 60-80LVR",
             "productCategory": category,
             "lendingRates": [
-                {"lendingRateType": "VARIABLE", "rate": ".05"},
+                {"lendingRateType": "VARIABLE", "rate": ".05", "tiers": fallback},
                 {
                     "lendingRateType": "VARIABLE",
                     "rate": ".06",
-                    "tiers": [{"name": "LVR", "unitOfMeasure": "PERCENT", "minimumValue": ".8", "maximumValue": ".9"}],
+                    "tiers": [{"name": tier, "unitOfMeasure": "PERCENT", "minimumValue": ".8", "maximumValue": ".9"}],
                 },
             ],
         },
@@ -309,7 +328,7 @@ def test_name_lvr_filter_precedes_count_and_limit_and_defers_to_tier(engine):
         app.dependency_overrides.pop(get_engine)
 
 
-def test_deposit_restrictions_only_use_product_names():
+def test_business_deposit_restrictions_only_use_product_names():
     from bank_rate_radar.api import is_restricted
 
     for name in [
@@ -380,5 +399,136 @@ def test_business_deposit_is_tagged_and_filtered_before_limit(engine):
         assert client.get("/rates", params=params).json()[0]["restricted"]
         rows = client.get("/rates", params={**params, "include_restricted": False}).json()
         assert [(r["rate_percent"], r["restricted"]) for r in rows] == [(5, False)]
+    finally:
+        app.dependency_overrides.pop(get_engine)
+
+
+def test_club_deposits_need_evidence_of_organisation_only_access():
+    from bank_rate_radar.api import is_restricted
+
+    for name, condition in [
+        ("EVERYDAY CLUB ACCOUNT", "Other: Club, Not for Profit, Community Group"),
+        ("WAW Club Community Saver", "Other: Club or Community Organisations"),
+        ("Community Solutions Cash Reserve", "Business: Not-for-profit organisations including charities"),
+        ("Society Cheque Account", "Other: Not-for-profit organisations including charities"),
+        ("Club Account", "Other: Individual Incorporated and Unincorporated Clubs and Organisations"),
+        ("Community Account", "Business"),
+        ("Our Community", "Other: Eligible Community organisations only"),
+    ]:
+        assert is_restricted(name, [condition], kind="deposit"), name
+        assert not is_restricted(name, [condition]), name
+    for name, conditions in [
+        ("Christmas Club", []),
+        ("Christmas Club", ["Business"]),
+        ("Christmas Club", ["Business", "Natural person", "Other: Associations and club accounts eligible"]),
+        ("Kids Club Savings", ["Max age: 11", "Business"]),
+        ("Community Reward Account", ["Business", "Natural person: Australian resident"]),
+        ("Community Saver", ["Other: Members only"]),
+        ("Everyday Saver", ["Business"]),
+    ]:
+        assert not is_restricted(name, conditions, kind="deposit"), name
+
+
+def test_special_loan_tiers_are_filtered_before_grouping_and_limit(engine):
+    from datetime import UTC, datetime
+
+    from bank_rate_radar.normalise import normalise_product
+
+    category = "RESIDENTIAL_MORTGAGES"
+    records, _ = normalise_product(
+        "cba",
+        {
+            "productId": "1",
+            "name": "Flexi First Option Home Loan - Veterans",
+            "productCategory": category,
+            "lendingRates": [
+                {
+                    "lendingRateType": "VARIABLE",
+                    "rate": rate,
+                    "additionalInfo": "Green Plus Home Loan",
+                    "tiers": [{"name": name, "unitOfMeasure": "PERCENT"}],
+                }
+                for name, rate in [
+                    ("Home Guarantee Scheme", ".04"),
+                    ("40 Year Construction Package", ".05"),
+                    ("LVR", ".06"),
+                ]
+            ],
+        },
+    )
+    with engine.begin() as conn:
+        db.store_rates(conn, "cba", category, records, datetime.now(UTC))
+    app.dependency_overrides[get_engine] = lambda: engine
+    try:
+        client = TestClient(app)
+        rows = client.get("/rates").json()
+        assert rows[0]["restricted"]
+        assert [r["purpose_note"] for r in rows] == ["First home buyers / government scheme", "Building or land", None]
+        params = {"include_special": False, "one_per_product": True, "limit": 1}
+        assert [(r["rate_percent"], r["more_rates"]) for r in client.get("/rates", params=params).json()] == [(6, 0)]
+    finally:
+        app.dependency_overrides.pop(get_engine)
+
+
+def test_special_home_loan_names():
+    from bank_rate_radar.api import purpose_note
+
+    for label, names in {
+        "First home buyers / government scheme": [
+            "First Home Loan",
+            "liteBlue FHB Non Scheme O/Occ P+I (up to 95%LVR)",
+            "Home Buyers Scheme Home Loan",
+            "First Home Buyers (Bendigo Complete Home Loan)",
+            "Government Scheme HL",
+            "Australian Government 5% Deposit Scheme",
+            "liteBlue Deposit Scheme O/Occ P+I",
+        ],
+        "Energy-efficient homes": [
+            "ECO Home Loan",
+            "Inv Green Plus Home Loan IO",
+            "Clean Energy Home Loan",
+            "Sustainable Upgrades Home Loan",
+        ],
+        "Building or land": ["Construction Loan", "Basic Variable OO Construction", "Land Loan Var Rate I/O"],
+        "Bridging": ["CLASSIC HOME LOAN BRIDGING VARIABLE", "Relocation Loan with end"],
+        "Reverse mortgage": ["REVERSE MORTGAGE LOAN"],
+        None: [
+            "Flexi First: Our lowest online variable home loan rate",
+            "First Option Home Loan",
+            "Low deposit home loan",
+            "Home Loan-Package",
+        ],
+    }.items():
+        for name in names:
+            assert purpose_note(name, None) == label, name
+
+
+@pytest.mark.parametrize(("category", "kind"), [("RESIDENTIAL_MORTGAGES", "lending"), ("TERM_DEPOSITS", "deposit")])
+def test_term_filter_matches_equivalent_periods_and_preserves_bank_terms(engine, category, kind):
+    from datetime import UTC, datetime
+
+    from bank_rate_radar.normalise import normalise_product
+
+    groups = [("P1Y", "P12M", "P365D"), ("P3Y", "P36M"), ("P7Y", "P84M"), ("P730D",), ("P2Y", "P24M"), ("P6M",)]
+    product = {
+        "productId": "fixed",
+        "name": "Fixed",
+        "productCategory": category,
+        f"{kind}Rates": [
+            {f"{kind}RateType": "FIXED", "rate": "0.05", "additionalValue": term} for group in groups for term in group
+        ],
+    }
+    records, _ = normalise_product("cba", product)
+    with engine.begin() as conn:
+        db.store_rates(conn, "cba", category, records, datetime.now(UTC))
+    app.dependency_overrides[get_engine] = lambda: engine
+    try:
+        client = TestClient(app)
+        for group in groups:
+            for term in group:
+                rows = client.get("/rates", params={"category": category, "term": term}).json()
+                assert sorted(row["term"] for row in rows) == sorted(group), term
+        for term in ("P3Yx", "p3y", "P3Y1M", "P03Y"):
+            assert client.get("/rates", params={"category": category, "term": term}).json() == []
     finally:
         app.dependency_overrides.pop(get_engine)

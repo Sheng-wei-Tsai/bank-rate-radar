@@ -16,7 +16,7 @@ from typing import Annotated, Literal
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import AfterValidator, BaseModel
-from sqlalchemy import and_, func, or_, select, text
+from sqlalchemy import and_, select, text
 from sqlalchemy.engine import Engine
 
 from . import db
@@ -107,6 +107,7 @@ class Rate(BaseModel):
     tier: str | None
     conditions: list[str]
     restricted: bool
+    purpose_note: str | None
     unusual: bool
     more_rates: int
     last_changed_at: UtcDatetime
@@ -128,13 +129,22 @@ class Change(BaseModel):
     new_comparison_rate_percent: float | None = None
 
 
+def _percent_bounds(row):
+    lo, hi = row.tier_min, row.tier_max
+    # Both ends use the same scale, even for a band like 1–75.
+    if any(v is not None and v > 1.5 for v in (lo, hi)):
+        return (lo / 100 if lo is not None else None, hi / 100 if hi is not None else None)
+    return lo, hi
+
+
 def _tier_label(row) -> str | None:
     if not row.tier_name:
         return None
-    lo, hi = row.tier_min, row.tier_max
-    if row.tier_unit == "PERCENT":
+    if row.tier_unit == "PERCENT" or row.tier_kind == "LVR":
+        lo, hi = _percent_bounds(row)
         fmt = lambda v: f"{float(v) * 100:g}%"  # noqa: E731
     else:
+        lo, hi = row.tier_min, row.tier_max
         fmt = lambda v: f"{float(v):,.0f}"  # noqa: E731
     span = " to ".join(fmt(v) for v in (lo, hi) if v is not None)
     return f"{row.tier_name} {span}".strip()
@@ -177,19 +187,50 @@ def name_lvr_band(product: str) -> tuple[Decimal | None, Decimal | None] | None:
     return (value, None) if operator == ">" else (None, value)
 
 
+def _lvr_band(row):
+    if row.tier_kind == "LVR" or (row.category == "RESIDENTIAL_MORTGAGES" and row.tier_unit == "PERCENT"):
+        if row.tier_min is not None or row.tier_max is not None:
+            return _percent_bounds(row)
+    return name_lvr_band(row.product_name)
+
+
+SPECIAL_PURPOSES = [
+    (
+        re.compile(
+            r"\b(?:fhb|first home (?:loan|buyers?)|(?:government|deposit|home guarantee|home buyers) scheme)\b", re.I
+        ),
+        "First home buyers / government scheme",
+    ),
+    (re.compile(r"\b(?:eco|green|clean energy|sustainable upgrades)\b", re.I), "Energy-efficient homes"),
+    (re.compile(r"\b(?:construction|land loan)\b", re.I), "Building or land"),
+    (re.compile(r"\b(?:bridging|relocation loan)\b", re.I), "Bridging"),
+    (re.compile(r"\breverse mortgage\b", re.I), "Reverse mortgage"),
+]
+
+
+def purpose_note(product: str, tier: str | None) -> str | None:
+    for pattern, label in SPECIAL_PURPOSES:
+        if pattern.search(product) or pattern.search(tier or ""):
+            return label
+    return None
+
+
 UNUSUAL_DEPOSIT_RATE = Decimal("0.08")
 
 # Scheme names in a product title are strong signals. In conditions they can
 # just be one item in a list of supported loan types, so require eligibility wording.
 # The STAFF eligibility type alone proves nothing: SWSbank lists it on ordinary term deposits.
 RESTRICTED_GROUP = r"(?:staff(?![- ]assisted)|veterans?|defence force|dhoas|essential[- ]workers?)"
-RESTRICTED_NAME = re.compile(rf"\b{RESTRICTED_GROUP}\b", re.I)
+RESTRICTED_NAME = re.compile(rf"\b(?:{RESTRICTED_GROUP}|team member)\b", re.I)
 # Ordinary term deposits often list Business among several eligible groups.
 RESTRICTED_DEPOSIT_NAME = re.compile(
     r"\b(?:business|bus|firstbiz|commercial|smsf|trust|self[- ]?managed super ?fund|superannuation|diy super"
     r"|farm management|fmd|(?:pre)?school|solicitors only)\b",
     re.I,
 )
+CLUB_NAME = re.compile(r"\b(?:clubs?|community|society)\b", re.I)
+ORGANISATION = re.compile(r"^business\b|\b(?:clubs?|community|not[- ]for[- ]profit)\b", re.I)
+PERSONAL = re.compile(r"^(?:natural person|max age)\b", re.I)
 RESTRICTED_CONDITION = re.compile(
     rf"\b{RESTRICTED_GROUP}[- ]only\b|\bADF (?:members|milestones?)\b"
     r"|\bonly available to [^.]{0,40}\bemployees\b"
@@ -208,11 +249,33 @@ LINKED_LOAN = re.compile(
 
 
 def is_restricted(product: str, conditions: list[str], *, kind: str = "lending") -> bool:
-    if kind == "deposit" and RESTRICTED_DEPOSIT_NAME.search(product):
-        return True
+    if kind == "deposit":
+        if RESTRICTED_DEPOSIT_NAME.search(product):
+            return True
+        if (
+            CLUB_NAME.search(product)
+            and "christmas club" not in product.lower()
+            and not any(PERSONAL.search(c) for c in conditions)
+            and any(ORGANISATION.search(c) for c in conditions)
+        ):
+            return True
     if RESTRICTED_NAME.search(product) or WINNERS.search(product):
         return True
     return any(RESTRICTED_CONDITION.search(c) or WINNERS.search(c) or LINKED_LOAN.search(c) for c in conditions)
+
+
+def equivalent_terms(term: str) -> tuple[str, ...]:
+    if term in ("P1Y", "P12M", "P365D"):
+        return ("P1Y", "P12M", "P365D")
+    # Stored terms have room for 14 digits between P and the unit.
+    match = re.fullmatch(r"P([1-9][0-9]{0,13})([YM])", term)
+    if match:
+        amount = int(match[1])
+        if match[2] == "Y":
+            return term, f"P{amount * 12}M"
+        if amount % 12 == 0:
+            return term, f"P{amount // 12}Y"
+    return (term,)
 
 
 @app.get("/rates", response_model=list[Rate])
@@ -231,6 +294,7 @@ def list_rates(
         None, description="Default: lowest first for loans, highest for deposits"
     ),
     include_restricted: bool = True,
+    include_special: bool = True,
     one_per_product: bool = False,
     limit: int = Query(20, ge=1, le=200),
 ) -> list[Rate]:
@@ -240,24 +304,12 @@ def list_rates(
         (r.c.rate_type, rate_type),
         (r.c.loan_purpose, loan_purpose),
         (r.c.repayment_type, repayment_type),
-        (r.c.term, term),
     ):
         if val:
             conds.append(col == val)
-    if lvr is not None:
-        # Check structured tiers here and fall back to the product name below.
-        # A band's minimum is exclusive (except 0): banks publish adjacent bands as 0.7-0.8 and
-        # 0.8-0.95, and a borrower at exactly 80% belongs to the first.
-        lvr_d = Decimal(str(lvr))
-        conds.append(
-            or_(
-                func.coalesce(r.c.tier_kind, "") != "LVR",
-                and_(
-                    or_(r.c.tier_min.is_(None), r.c.tier_min == 0, r.c.tier_min < lvr_d),
-                    or_(r.c.tier_max.is_(None), r.c.tier_max >= lvr_d),
-                ),
-            )
-        )
+    if term:
+        conds.append(r.c.term.in_(equivalent_terms(term)))
+    lvr_d = Decimal(str(lvr)) if lvr is not None else None
     deposit_category = category in ("TRANS_AND_SAVINGS_ACCOUNTS", "TERM_DEPOSITS")
     # Transaction accounts also carry overdraft (lending) rates; never rank those as savings.
     wanted_kind = kind or ("deposit" if deposit_category else "lending")
@@ -272,27 +324,31 @@ def list_rates(
         .where(and_(*conds))
         .order_by(r.c.rate.asc() if ascending else r.c.rate.desc(), b.c.name, r.c.product_name, r.c.key)
     )
+    home_loans = wanted_kind == "lending" and category == "RESIDENTIAL_MORTGAGES"
     # Count all matching siblings, even beyond the page. Keep only the rows to display.
     counts = Counter()
     selected = []
     with engine.connect() as conn:
         for row in conn.execute(q):
-            if lvr is not None and row.tier_kind != "LVR":
-                band = name_lvr_band(row.product_name)
-                if band:
-                    low, high = band
-                    if (low is not None and low != 0 and lvr_d <= low) or (high is not None and lvr_d > high):
-                        continue
+            if lvr_d is not None and (band := _lvr_band(row)):
+                low, high = band
+                # At a shared edge (e.g. 80%), only the lower band matches.
+                if (low is not None and low != 0 and lvr_d <= low) or (high is not None and lvr_d > high):
+                    continue
+            note = purpose_note(row.product_name, row.tier_name) if home_loans else None
+            if note and not include_special:
+                continue
             restricted = is_restricted(row.product_name, row.conditions or [], kind=row.kind)
             if restricted and not include_restricted:
                 continue
             product = (row.brand, row.product_name)
             counts[product] += 1
             if len(selected) < limit and (not one_per_product or counts[product] == 1):
-                selected.append((row, restricted))
+                selected.append((row, restricted, note))
     return [
         Rate(
             restricted=restricted,
+            purpose_note=note,
             unusual=row.kind == "deposit" and row.rate > UNUSUAL_DEPOSIT_RATE,
             more_rates=counts[row.brand, row.product_name] - 1,
             key=row.key,
@@ -309,7 +365,7 @@ def list_rates(
             conditions=row.conditions or [],
             last_changed_at=row.last_changed_at,
         )
-        for row, restricted in selected
+        for row, restricted, note in selected
     ]
 
 

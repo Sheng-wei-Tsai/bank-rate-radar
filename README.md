@@ -40,10 +40,13 @@ from the spec. Tests use saved responses and focused examples of bank wording.
 |---|---|
 | **Banks support different API versions per endpoint.** CommBank, Westpac, ING, Bendigo and BOQ serve the product *list* only at v5+ and product *detail* only at v7; some reject a version range outright with HTTP 406. | Ask with a range (`x-v` + `x-min-v`). On 406, retry once with the version the bank names in its `x-v` response header, then remember it per bank and endpoint ([`cdr.py`](src/bank_rate_radar/cdr.py)). |
 | **The same tier has many names.** "LVR", "LVR up to 70%", "LVR above 70% to 80%", "Loan to Value Ratio", "…max LVR 80% fixed rate". An exact match let 70%-band rates through for an 80% borrower. | Classify tiers at ingest (`tier_kind`: LVR, BALANCE, OTHER) from unit + name ([`normalise.py`](src/bank_rate_radar/normalise.py)). |
+| **Mortgage tiers can omit “LVR”.** Border Bank calls one “OO PI V 80-98”. | Treat residential mortgage percentage tiers as LVR bands at read time. |
+| **Banks use two percentage scales.** Woolworths Team Bank publishes 1–75 for 1%–75%. | If either bound exceeds 1.5, divide both by 100 for filtering and display. |
 | **Some banks put the LVR limit only in the product name.** Unity Bank's "Momentum Home Loan 60LVR" ranked second for an 80% borrower. BCU, P&N, Hume and others do the same. | When filtering by LVR, read the band from the name if the rate has no LVR tier. |
 | **Adjacent LVR bands share an edge** (0.70–0.80 and 0.80–0.95), so a borrower at exactly 80% matched two bands. | Treat a band's minimum as exclusive (except 0). Tested at 50%, 70%, 80%, 85% and 96%. |
 | **Transaction accounts carry overdraft rates.** A naive "best savings rate" query ranked CommBank business accounts first at 17.93%: that's overdraft *interest charged*, not paid. | Deposit categories rank deposit rates only; lending categories rank lending rates. |
 | **`additionalValue` changes meaning by rate type.** It's a duration (`P1Y`) for fixed and introductory rates, but a sentence of bonus conditions for BONUS rates. | Only ISO 8601 durations become `term`; text is never parsed as a term. |
+| **Banks spell the same fixed term differently.** For three years, 49 banks used `P3Y` and 21 used `P36M`. Matching only `P3Y` missed 484 home-loan rates. | Match whole years to equivalent months and treat `P365D` as one year. Show one label per period and keep the bank's original term in the API response. |
 | **Running all 115 banks found more.** Two Register entries (RACQ, Traditional Credit Union) have only an `interimId`, and that one missing field stopped every bank's ingest. | Fall back to `interimId`; any unexpected error is now that bank's failure only. |
 | **Banks ignore the category filter.** AMP listed home loans under `TERM_DEPOSITS`, so the same rate was stored twice. | Keep only products whose own `productCategory` matches the request. |
 | **Banks reorder their lists between requests.** MoveBank's twin fixed rates (same fields, different values) swapped keys, faking 26 rate changes a minute apart. | Number twin rates in a stable order, not listing order. A repeat run now reports 0 false changes. |
@@ -74,7 +77,7 @@ from the spec. Tests use saved responses and focused examples of bank wording.
 
 ```bash
 uv sync --all-extras
-uv run pytest                      # 55 tests, SQLite, no network
+uv run pytest                      # 62 tests, SQLite, no network
 docker compose up -d db api        # Postgres + API on :8000
 docker compose run --rm ingest --brands "CommBank,Westpac"
 open http://localhost:8000/docs
@@ -129,6 +132,7 @@ because a connected Vercel project would try to build the API without its data.
 | `GET /rates?category=TRANS_AND_SAVINGS_ACCOUNTS` | Highest savings rates (deposit rates only) |
 | `GET /changes?days=7` | Every rate that moved in the last week, in basis points |
 | `GET /rates?include_restricted=false&one_per_product=true` | Exclude likely restricted offers and keep the best matching rate per brand and product name before applying `limit`. Defaults are `include_restricted=true` and `one_per_product=false`. |
+| `GET /rates?include_special=false` | Exclude special-purpose home loans before grouping and limiting. By default (`true`), matching loans carry a `purpose_note` label. Other rows return `null` for this field. |
 | `GET /rates/{key}/history` | One rate's full change history |
 | `GET /brands` | Which banks were read, when, and any error |
 | `GET /` | The web page: home loans, savings, term deposits and rate changes |
@@ -155,7 +159,7 @@ uv run --group demo python demo/record.py --db radar.db
 
 ## Tests and CI
 
-- 55 tests: the CDR client (version negotiation, paging, retries), the
+- 62 tests: the CDR client (version negotiation, paging, retries), the
   normaliser on **real saved responses** from CommBank and ING, storage
   semantics, ingest-to-API end to end against a fake CDR, and the AWS Lambda
   handlers against a mocked S3 (moto).
@@ -168,12 +172,13 @@ uv run --group demo python demo/record.py --db radar.db
 - **BONUS rates are shown as published.** The CDR standard doesn't say clearly
   whether a bonus `rate` is the total or the extra on top of the base rate,
   and banks differ.
-- **Eligibility can be hard to spot.** A conservative text heuristic checks the
-  product name and published conditions when rates are read. For deposits,
-  business, trust, SMSF, farm management and school accounts are flagged by
-  name only. Ordinary deposits can also list businesses as eligible. The heuristic can miss
-  restricted offers or flag an open one. The page hides flagged offers by
-  default. Check the conditions with the bank before relying on a rate.
+- **Eligibility can be hard to spot.** The page hides likely restricted offers
+  and special-purpose home loans by default. Loan purpose labels rely only on
+  product and tier names. Club and community deposits need evidence of group
+  eligibility in the conditions, without a natural person or maximum age entry.
+  These checks can miss restrictions or hide open offers. Check with the bank.
+- **LVR bands can be missing.** If neither the tier nor the product name gives
+  a usable band, the rate matches any requested LVR.
 - **Comparison rates** are passed through as published and not recalculated.
 
 ## Next
