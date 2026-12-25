@@ -9,24 +9,59 @@
   <link rel="icon" href="/logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/app.css">
   <script src="/app.js" defer></script>
+  <script src="/cards.js" defer></script>
 </head>
 <body>
   <header class="top">
     <div class="wrap">
       <p class="brand"><img src="/logo.svg" alt="" width="40" height="40">Bank Rate Radar</p>
-      <h1>Bank rates, straight from the banks.</h1>
-      <p class="lede">Compare home loans, savings and term deposits across Australia. Checked daily. No ads, no sponsored rankings.</p>
+      <h1><span>Bank rates, straight from the banks.</span><span>Australian debit and credit cards</span></h1>
+      <p class="lede">Compare home loans, savings and term deposits across Australia. Rates checked daily. Card terms reviewed separately. No ads, no sponsored rankings.</p>
       <p class="status" id="status" aria-live="polite">Loading…</p>
     </div>
   </header>
 
   <main class="wrap">
-    <nav class="tabs" role="tablist" aria-label="Rate type">
+    <nav class="tabs" role="tablist" aria-label="Compare products">
       <button role="tab" id="tab-loans" aria-controls="panel-loans" aria-selected="true">Home loans</button>
       <button role="tab" id="tab-savings" aria-controls="panel-savings" aria-selected="false" tabindex="-1">Savings</button>
       <button role="tab" id="tab-deposits" aria-controls="panel-deposits" aria-selected="false" tabindex="-1">Term deposits</button>
       <button role="tab" id="tab-changes" aria-controls="panel-changes" aria-selected="false" tabindex="-1">Rate changes</button>
+      <button role="tab" id="tab-cards" aria-controls="panel-cards" aria-selected="false" tabindex="-1">Cards</button>
     </nav>
+
+    <section role="tabpanel" id="panel-cards" aria-labelledby="tab-cards" hidden>
+      <h2>Which card suits this purchase?</h2>
+      <p class="hint" id="review-date"></p>
+      <div class="row budget">
+        <div class="filters" id="card-input">
+          <label>Scenario
+            <select id="purchase">
+              <option value="groceries">Groceries · in store</option>
+              <option value="local">Online · Australian merchant (AUD)</option>
+              <option value="foreign">Online · foreign currency</option>
+              <option value="travel">Travel · overseas purchases</option>
+            </select>
+          </label>
+          <label>Each purchase (AUD)
+            <input id="amount" type="number" min="1" max="100000" step="1" required value="80">
+          </label>
+          <label><span id="frequency">Purchases per month</span>
+            <input id="count" type="number" min="1" max="500" required value="10">
+          </label>
+          <label class="restricted"><input id="coles" type="checkbox" checked> All purchases at Coles Supermarkets</label>
+          <label class="restricted"><input id="tap" type="checkbox" checked> Eligible Australian taps with HSBC Everyday Extras active</label>
+        </div>
+        <p class="hint" id="scenario-note"></p>
+      </div>
+      <p>Assumes you pay every credit statement in full on time. Debit uses your own money.
+        General information only. No universal winner or personal financial advice.</p>
+      <div id="card-results" aria-live="polite"></div>
+      <p class="hint">Each example uses one card for all eligible purchases, with no other spend.
+        Net value counts cashback or redeemable Flybuys Dollars less annual and foreign transaction fees.
+        Excludes interest, sign-up offers, ATM use, exchange-rate differences, merchant charges and insurance.
+        Confirm eligibility and current fees with the issuer.</p>
+    </section>
 
     <section role="tabpanel" id="panel-loans" aria-labelledby="tab-loans">
       <details class="row budget">
@@ -127,7 +162,7 @@
   </main>
 
   <footer class="wrap foot">
-    <p>Source: each bank's public Consumer Data Right product data. Rates are shown as the bank published them.
+    <p>Rate source: each bank's public Consumer Data Right product data. Rates are shown as the bank published them.
       General information only, not financial advice. Confirm with the bank before you decide.</p>
     <p><a href="/docs">API docs</a> · <a href="https://github.com/Sheng-wei-Tsai/bank-rate-radar">Source code</a></p>
   </footer>
