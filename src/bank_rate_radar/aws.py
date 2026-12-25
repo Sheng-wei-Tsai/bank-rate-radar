@@ -14,6 +14,7 @@ contention to manage. boto3 is provided by the Lambda runtime.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import tempfile
@@ -25,7 +26,7 @@ from typing import Any
 from fastapi import HTTPException
 from sqlalchemy.engine import Engine
 
-from . import db
+from . import card_terms, db
 from .config import DEFAULT_CATEGORIES, get_settings
 from .ingest import run
 
@@ -109,11 +110,31 @@ def ingest(
     return summary
 
 
+def refresh_cards(s3, bucket):
+    try:
+        previous = card_terms.read(s3, bucket)
+    except Exception as exc:
+        if not _missing(exc) or exc.response.get("ResponseMetadata", {}).get("HTTPHeaders", {}).get(
+            "x-amz-delete-marker"
+        ):
+            raise
+        previous = card_terms.initial()
+    states = asyncio.run(card_terms.refresh(previous))
+    body = json.dumps({k: v.model_dump(mode="json") for k, v in states.items()})
+    s3.put_object(Bucket=bucket, Key=card_terms.KEY, Body=body.encode(), ContentType="application/json")
+    log.info("card terms %s", body)
+
+
 def ingest_handler(event: dict, context: Any) -> dict:
     bucket, key = _location()
     names = [n.strip() for n in os.environ.get("RADAR_BRANDS", "").split(",") if n.strip()] or None
+    s3 = _s3()
+    try:
+        refresh_cards(s3, bucket)
+    except Exception:
+        log.exception("Could not refresh card terms")
     budget = context.get_remaining_time_in_millis() / 1000 - UPLOAD_RESERVE_SECONDS
-    return ingest(_s3(), bucket, key, _scratch("radar.db"), names, budget)
+    return ingest(s3, bucket, key, _scratch("radar.db"), names, budget)
 
 
 # --- API --------------------------------------------------------------------
@@ -163,7 +184,15 @@ class Snapshot:
 def build_api_handler(snapshot: Snapshot):
     from mangum import Mangum
 
-    from .api import app, get_engine
+    from .api import app, get_card_states, get_engine
+
+    def card_states():
+        try:
+            return card_terms.read(snapshot.s3, snapshot.bucket)
+        except Exception as exc:
+            raise HTTPException(503, "Card checks unavailable", headers={"Cache-Control": "no-store"}) from exc
+
+    app.dependency_overrides[get_card_states] = card_states
 
     app.dependency_overrides[get_engine] = snapshot.engine
     mangum = Mangum(app, lifespan="off")

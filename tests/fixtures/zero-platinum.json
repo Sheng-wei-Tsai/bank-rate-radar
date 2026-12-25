@@ -1,0 +1,288 @@
+{
+  "data": {
+    "features": [
+      {
+        "featureType": "CARD_ACCESS",
+        "additionalValue": "Digital Card",
+        "additionalInfo": "Start spending instantly. No need for a physical card.",
+        "additionalInfoUri": "https://www.bankwest.com.au/credit-cards/no-annual-fee"
+      },
+      {
+        "featureType": "CARD_ACCESS",
+        "additionalValue": "Virtual Cards",
+        "additionalInfo": "Make purchases without using your regular card details. Create a single-use or multi-use virtual card in the app.",
+        "additionalInfoUri": "https://www.bankwest.com.au/credit-cards/no-annual-fee"
+      },
+      {
+        "featureType": "ADDITIONAL_CARDS",
+        "additionalValue": "3",
+        "additionalInfo": "You can ask for up to three other people to have an additional Card (excluding a Virtual card)",
+        "additionalInfoUri": "https://www.bankwest.com.au/content/dam/bankwest/documents/legal-library/PDS_20051111-093533.pdf "
+      },
+      {
+        "featureType": "BALANCE_TRANSFERS",
+        "additionalInfo": "Balance transfer your non-Bankwest credit card balances. Conditions apply. ",
+        "additionalInfoUri": "https://www.bankwest.com.au/credit-cards/no-annual-fee"
+      },
+      {
+        "featureType": "OTHER",
+        "additionalInfo": "You can bank over the phone.",
+        "additionalInfoUri": "https://www.bankwest.com.au/content/dam/bankwest/documents/legal-library/PDS_20050801-144423.pdf"
+      },
+      {
+        "featureType": "BILL_PAYMENT",
+        "additionalValue": "BPAY",
+        "additionalInfo": "Make bill payments electronically through BPAY",
+        "additionalInfoUri": "https://www.bankwest.com.au/content/dam/bankwest/documents/legal-library/PDS_20050801-144423.pdf"
+      },
+      {
+        "featureType": "DIGITAL_BANKING",
+        "additionalInfo": "Bankwest Online Banking is a Service provided by us that is accessible via a computer or mobile device with internet access, and a mobile device using the Bankwest App, which enables a User to make enquiries and effect transactions over the Internet on your Card account using a PAN and Password.",
+        "additionalInfoUri": "https://www.bankwest.com.au/content/dam/bankwest/documents/legal-library/PDS_20050801-144423.pdf"
+      },
+      {
+        "featureType": "DIGITAL_WALLET",
+        "additionalValue": "Apple Pay",
+        "additionalInfo": "Add your card to your digital wallet, then spend instantly with Apple Pay",
+        "additionalInfoUri": "https://www.bankwest.com.au/legal-stuff/mobile-payments-terms-of-use/apple-pay-terms-of-use"
+      },
+      {
+        "featureType": "DIGITAL_WALLET",
+        "additionalValue": "Garmin Pay",
+        "additionalInfo": "Add your card to your digital wallet, then spend instantly with Garmin Pay",
+        "additionalInfoUri": "https://www.bankwest.com.au/legal-stuff/mobile-payments-terms-of-use/garmin-pay-terms-of-use"
+      },
+      {
+        "featureType": "DIGITAL_WALLET",
+        "additionalValue": "Google Pay",
+        "additionalInfo": "Add your card to your digital wallet, then spend instantly with Google Pay",
+        "additionalInfoUri": "https://www.bankwest.com.au/legal-stuff/mobile-payments-terms-of-use/google-pay-terms-of-use"
+      },
+      {
+        "featureType": "DIGITAL_WALLET",
+        "additionalValue": "Samsung Pay",
+        "additionalInfo": "Add your card to your digital wallet, then spend instantly with Samsung Pay",
+        "additionalInfoUri": "https://www.bankwest.com.au/legal-stuff/mobile-payments-terms-of-use/samsung-pay-terms-of-use"
+      },
+      {
+        "featureType": "INSTALMENT_PLAN",
+        "additionalInfo": "Easy Instalments Purchase Plans can help you spread the cost of up to five eligible purchases between $100 and $10,000 over four monthly instalments at 0% p.a. If you have an eligible purchase, you'll get an offer in the Bankwest App. Terms and conditions apply.",
+        "additionalInfoUri": "https://www.bankwest.com.au/support/credit-cards/easy-instalments"
+      },
+      {
+        "featureType": "INSTALMENT_PLAN",
+        "additionalInfo": "Easy Instalments Balance Plans can help you pay off all or part of your purchase balance over an agreed term at a lower rate. If you're eligible for a plan, you'll get an offer in the Bankwest App. From there, you can select the plan that best suits you. Terms and conditions apply.",
+        "additionalInfoUri": "https://www.bankwest.com.au/support/credit-cards/easy-instalments"
+      },
+      {
+        "featureType": "OTHER",
+        "additionalInfo": "No foreign transaction fees or overseas ATM fees apply.",
+        "additionalInfoUri": "https://www.bankwest.com.au/credit-cards/no-annual-fee"
+      },
+      {
+        "featureType": "FRAUD_PROTECTION",
+        "additionalInfo": "Lock your card from the app, see if an account name checks out when making a payment, and manage your security in the app.",
+        "additionalInfoUri": "https://www.bankwest.com.au/credit-cards"
+      },
+      {
+        "featureType": "INTEREST_FREE",
+        "additionalValue": "P55D",
+        "additionalInfo": "Up to 55 interest free days on purchases. You qualify for interest free days on purchases if you pay the closing balance owing (excluding any promotional or introductory balance transfer amount) on your current statement in full by the due date.",
+        "additionalInfoUri": "https://www.bankwest.com.au/credit-cards/no-annual-fee"
+      },
+      {
+        "featureType": "INTEREST_FREE",
+        "additionalValue": "P6M",
+        "additionalInfo": "0% p.a. for 6 months on purchases after your Card is approved. After the intro period, the ongoing purchase rate of 18.99% p.a. applies. Offer is only available for a limited time to new Bankwest Zero Mastercard customers who apply from 1 August 2024 until the promotion ends, and are approved. Other fees and T&Cs apply.",
+        "additionalInfoUri": "https://www.bankwest.com.au/credit-cards/no-annual-fee"
+      },
+      {
+        "featureType": "INTEREST_FREE_TRANSFERS",
+        "additionalValue": "P6M",
+        "additionalInfo": "0% p.a. for 6 months on balance transfers after your Card is approved, with a 3% balance transfer fee. After the intro period, the ongoing balance transfer rate of 18.99% p.a. applies. Offer is only available for a limited time to new Bankwest Zero Mastercard customers who apply from 1 August 2024 until the promotion ends, and are approved. Minimum balance transfer amount is $500 and a balance transfer request will only be processed up to 95% of your approved credit limit. Only non-Bankwest branded credit cards can be balance transferred to Bankwest Mastercard credit cards. Other fees and T&Cs apply.",
+        "additionalInfoUri": "https://www.bankwest.com.au/credit-cards/no-annual-fee"
+      },
+      {
+        "featureType": "NOTIFICATIONS",
+        "additionalValue": "Credit card repayment reminders",
+        "additionalInfo": "Get alerts when your next repayment is due.",
+        "additionalInfoUri": "https://www.bankwest.com.au/credit-cards/no-annual-fee"
+      }
+    ],
+    "constraints": [
+      {
+        "constraintType": "MIN_LIMIT",
+        "additionalValue": "1000.00",
+        "additionalInfo": "Minimum credit limit $1,000.",
+        "additionalInfoUri": "https://www.bankwest.com.au/credit-cards/no-annual-fee"
+      }
+    ],
+    "eligibility": [
+      {
+        "eligibilityType": "MIN_AGE",
+        "additionalValue": "18",
+        "additionalInfo": "Customers must be 18 years or older.",
+        "additionalInfoUri": "https://www.bankwest.com.au/content/dam/bankwest/documents/tmd/Credit-Cards/01-10-2026/bankwestzeroplatinummastercard-tmd-280920261428.pdf "
+      },
+      {
+        "eligibilityType": "NATURAL_PERSON",
+        "additionalInfo": "Customers must be an individual.",
+        "additionalInfoUri": "https://www.bankwest.com.au/content/dam/bankwest/documents/tmd/Credit-Cards/01-10-2026/bankwestzeroplatinummastercard-tmd-280920261428.pdf "
+      },
+      {
+        "eligibilityType": "OTHER",
+        "additionalInfo": "Customers must meet Bankwest's credit assessment criteria, which includes demonstrating the capacity to service the credit facility.",
+        "additionalInfoUri": "https://www.bankwest.com.au/content/dam/bankwest/documents/tmd/Credit-Cards/01-10-2026/bankwestzeroplatinummastercard-tmd-280920261428.pdf "
+      },
+      {
+        "eligibilityType": "RESIDENCY_STATUS",
+        "additionalValue": "Australian citizen or Australian permanent resident",
+        "additionalInfo": "Customers must be living in Australia as an Australian citizen, Australian permanent resident or temporary resident (exceptions may apply).",
+        "additionalInfoUri": "https://www.bankwest.com.au/content/dam/bankwest/documents/tmd/Credit-Cards/01-10-2026/bankwestzeroplatinummastercard-tmd-280920261428.pdf "
+      }
+    ],
+    "fees": [
+      {
+        "name": "Cash Advance Fee",
+        "feeType": "CASH_ADVANCE",
+        "feeMethodUType": "rateBased",
+        "rateBased": {
+          "rateType": "TRANSACTION",
+          "rate": "0.03",
+          "amountRange": {
+            "feeMinimum": "4.00"
+          }
+        },
+        "currency": "AUD",
+        "additionalInfo": "3% of transaction amount or $4 (whichever is greater). Payable for transactions that the annual cash advance percentage rate applies to.",
+        "additionalInfoUri": "https://www.bankwest.com.au/rates/credit-card-rates"
+      },
+      {
+        "name": "Foreign Transaction Fee",
+        "feeType": "TRANSACTION",
+        "feeMethodUType": "rateBased",
+        "rateBased": {
+          "rateType": "TRANSACTION",
+          "rate": "0"
+        },
+        "currency": "AUD",
+        "additionalInfo": "Foreign transactions are transaction occurring outside of Australia whether in foreign currency or Australian dollars including if you are in Australia (for example, online) where the merchant or the financial institution or entity processing the transaction is located overseas.",
+        "additionalInfoUri": "https://www.bankwest.com.au/credit-cards/no-annual-fee"
+      },
+      {
+        "name": "Late Payment Administration Fee",
+        "feeType": "LATE_PAYMENT",
+        "feeMethodUType": "fixedAmount",
+        "fixedAmount": {
+          "amount": "25.00"
+        },
+        "currency": "AUD",
+        "additionalValue": "1",
+        "additionalInfo": "Payable for each statement period that the minimum payment is not processed to your card account by the due date. This includes any amount shown on your card account statement as amount due immediately\".\"",
+        "additionalInfoUri": "https://www.bankwest.com.au/rates/credit-card-rates"
+      },
+      {
+        "name": "Dishonour Fee",
+        "feeType": "DISHONOUR",
+        "feeMethodUType": "fixedAmount",
+        "fixedAmount": {
+          "amount": "0.00"
+        },
+        "currency": "AUD",
+        "additionalInfo": "Payable each time a periodical payment or a cheque deposit to your Card Account is dishonoured"
+      },
+      {
+        "name": "Paper Statement Fee",
+        "feeType": "PERIODIC",
+        "feeMethodUType": "fixedAmount",
+        "fixedAmount": {
+          "amount": "1.25"
+        },
+        "currency": "AUD",
+        "additionalValue": "P1M",
+        "additionalInfo": "Payable for each paper Card Account Statement sent to you. Fee is waived if opted-in to e-statements.",
+        "additionalInfoUri": "https://www.bankwest.com.au/rates/credit-card-rates"
+      },
+      {
+        "name": "Over the Limit Fee",
+        "feeType": "EVENT",
+        "feeMethodUType": "fixedAmount",
+        "fixedAmount": {
+          "amount": "10.00"
+        },
+        "feeCap": "10.00",
+        "feeCapPeriod": "P1M",
+        "currency": "AUD",
+        "additionalInfo": "Payable for each statement period that you exceed your credit limit. This fee only applies to accounts opened and activated before July 2012, where over limit consent has been provided.",
+        "additionalInfoUri": "https://www.bankwest.com.au/rates/credit-card-rates"
+      },
+      {
+        "name": "Annual Fee",
+        "feeType": "PERIODIC",
+        "feeMethodUType": "fixedAmount",
+        "fixedAmount": {
+          "amount": "0.00"
+        },
+        "currency": "AUD",
+        "additionalValue": "P1Y",
+        "additionalInfo": "Save on fees with no annual fee.",
+        "additionalInfoUri": "https://www.bankwest.com.au/rates/credit-card-rates"
+      },
+      {
+        "name": "Balance Transfer Fee",
+        "feeType": "EVENT",
+        "feeMethodUType": "rateBased",
+        "rateBased": {
+          "rateType": "TRANSACTION",
+          "rate": "0.03"
+        },
+        "currency": "AUD",
+        "additionalInfo": "Charged as a % of the total balance transfer transaction amount. Payable for each transaction that the introductory balance transfer percentage rate applies to.",
+        "additionalInfoUri": "https://www.bankwest.com.au/credit-cards/no-annual-fee"
+      },
+      {
+        "name": "Customer Trace Fee",
+        "feeType": "EVENT",
+        "feeMethodUType": "fixedAmount",
+        "fixedAmount": {
+          "amount": "10.00"
+        },
+        "currency": "AUD",
+        "additionalInfo": "Payable each time we have to locate you during the period that you're in default under the card contract.",
+        "additionalInfoUri": "https://www.bankwest.com.au/rates/credit-card-rates"
+      },
+      {
+        "name": "Credit Card Replacement Fee",
+        "feeType": "REPLACEMENT",
+        "feeMethodUType": "fixedAmount",
+        "fixedAmount": {
+          "amount": "25.00"
+        },
+        "currency": "AUD",
+        "additionalInfo": "Payable on reissue of a lost credit card over the entitled two free reissues per Card Account per calendar year. This fee does not apply to stolen cards when Bankwest is advised of the police report identification number.",
+        "additionalInfoUri": "https://www.bankwest.com.au/rates/credit-card-rates"
+      }
+    ],
+    "instalments": {
+      "maximumConcurrentPlans": 5,
+      "minimumPlanValue": "100.00",
+      "maximumPlanValue": "10000.00",
+      "minimumSplit": 4,
+      "maximumSplit": 4
+    },
+    "productId": "1fd24bada54f4bcebdac39458c282f35",
+    "effectiveTo": "9999-12-31T00:00:00.000Z",
+    "productCategory": "CRED_AND_CHRG_CARDS",
+    "name": "Bankwest Zero Platinum Mastercard",
+    "description": "A credit card for everyday spending with no annual fee.",
+    "brand": "Bankwest",
+    "brandName": "Bankwest",
+    "applicationUri": "https://www.bankwest.com.au/credit-cards/no-annual-fee",
+    "isTailored": false,
+    "additionalInformation": {
+      "overviewUri": "https://www.bankwest.com.au/credit-cards/no-annual-fee",
+      "eligibilityUri": "https://www.bankwest.com.au/content/dam/bankwest/documents/tmd/Credit-Cards/01-10-2026/bankwestzeroplatinummastercard-tmd-280920261428.pdf ",
+      "feesAndPricingUri": "https://www.bankwest.com.au/credit-cards/no-annual-fee"
+    }
+  }
+}
