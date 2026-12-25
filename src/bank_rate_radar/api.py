@@ -19,7 +19,7 @@ from pydantic import AfterValidator, BaseModel
 from sqlalchemy import and_, select, text
 from sqlalchemy.engine import Engine
 
-from . import db
+from . import card_terms, db
 from .config import get_settings
 
 app = FastAPI(
@@ -155,6 +155,17 @@ def _tier_label(row) -> str | None:
         fmt = lambda v: f"{float(v):,.0f}"  # noqa: E731
     span = " to ".join(fmt(v) for v in (lo, hi) if v is not None)
     return f"{row.tier_name} {span}".strip()
+
+
+def get_card_states():
+    # Local preview only. Lambda overrides this dependency with the private snapshot.
+    return card_terms.initial()
+
+
+@app.get("/card-terms")
+def get_card_terms(response: Response, states: Annotated[dict, Depends(get_card_states)]):
+    response.headers["Cache-Control"] = "no-store"
+    return states
 
 
 @app.get("/health")

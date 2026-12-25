@@ -23,3 +23,6 @@ The local icon sheet uses 101 CDR register logoUri images, 13 bank site icons (i
 1. Check issuer terms and record dated purchase rules and sources locally.
 2. Add a Cards tab comparing annual net value for groceries, local and foreign online purchases and travel. Keep budgets in the browser and omit unverified or expired estimates.
 3. Test limits, fees, eligibility and freshness. Run lint, pytest and Chrome desktop/mobile checks with synthetic budgets.
+
+# Card refresh
+Use the daily ingest to check official sources against each card's complete reviewed terms. Persist independent states in private S3. Show dated warnings, pause conflicts and expire unavailable cards individually. Verify offline and capture local Chrome desktop and mobile proof. No remote writes.
