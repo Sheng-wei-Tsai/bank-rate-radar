@@ -43,6 +43,13 @@ const money = value => value.toLocaleString("en-AU", {
   style: "currency", currency: "AUD", maximumFractionDigits: 0,
 });
 
+function vsFirstYear(diff) {
+  const dollars = Math.round(diff);
+  if (!dollars) return `${money(0)} vs #1`;
+  if (dollars > 0) return `+${money(dollars)} vs #1`;
+  return `${money(dollars)} vs #1`;
+}
+
 let budget = null;
 
 function setBudget(next, message = "") {
@@ -114,6 +121,23 @@ function loanHistory(key) {
   return panel;
 }
 
+function brisbaneDate(iso) {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return null;
+  return at.toLocaleDateString("en-AU", { timeZone: "Australia/Brisbane" });
+}
+
+function freshnessNotice(rate) {
+  const checked = rate.last_seen_at ? brisbaneDate(rate.last_seen_at) : null;
+  if (rate.last_seen_status === "stale" && checked) {
+    return el("span", { class: "tag warning stale" }, `Stale · last seen ${checked} Brisbane`);
+  }
+  if (rate.last_seen_status === "unknown" || rate.last_seen_status === "stale" || !checked) {
+    return el("span", { class: "tag warning stale" }, "Last seen unknown");
+  }
+  return el("span", { class: "fit" }, "Checked ", checked, " Brisbane");
+}
+
 function rateRow(rate, rank, scenario, first) {
   const tags = el("span", { class: "tags" });
   if (rate.restricted) tags.append(el("span", { class: "tag warning" }, "Restricted"));
@@ -140,14 +164,23 @@ function rateRow(rate, rank, scenario, first) {
     ),
   );
   const loan = rate.category === "RESIDENTIAL_MORTGAGES";
+  const who = summary.querySelector(".who");
   if (loan) {
-    const checked = new Date(rate.last_seen_at).toLocaleDateString("en-AU", { timeZone: "Australia/Brisbane" });
-    const rule = rate.lvr_rule || "LVR limit unknown · confirm with bank";
-    summary.querySelector(".who").append(el("span", { class: "fit" }, rule, " · Checked ", checked));
+    const unknown = !rate.lvr_rule;
+    const inferred = Boolean(rate.lvr_rule && rate.lvr_rule.includes("inferred from name"));
+    const rule = unknown
+      ? "LVR limit unknown · eligibility not confirmed"
+      : inferred
+        ? `${rate.lvr_rule} · confirm with the bank`
+        : `${rate.lvr_rule} · confirm eligibility with the bank`;
+    who.append(el("span", { class: unknown || inferred ? "fit warning-text" : "fit" }, rule));
+  }
+  who.append(freshnessNotice(rate));
+  if (loan) {
     if (scenario) {
       const { payment, interest } = estimate(rate, scenario);
       const diff = interest - estimate(first, scenario).interest;
-      const comparison = rank === 1 ? "Baseline" : `+${money(Math.max(0, diff))} vs #1`;
+      const comparison = rank === 1 ? "Baseline" : vsFirstYear(diff);
       summary.querySelector(".nums").append(el("span", { class: "payment" }, `${money(payment)}/month`),
         el("span", { class: "cmp" }, `Year 1 interest ${money(interest)}`),
         el("span", { class: "cmp" }, comparison));

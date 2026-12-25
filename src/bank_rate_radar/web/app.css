@@ -91,6 +91,8 @@ h1 { margin: 0; font-size: clamp(1.75rem, 5vw, 2.5rem); line-height: 1.15; lette
 #estimate:empty { display: none; }
 #estimate { font-size: .9rem; padding-left: 12px; border-left: 3px solid var(--accent); }
 .fit { font-size: .81rem; margin-top: 5px; }
+.warning-text { color: var(--ink); font-weight: 650; }
+.stale { display: inline-block; margin-top: 6px; width: fit-content; }
 .payment { font-weight: 650; color: var(--accent); }
 .history { margin-top: 12px; }
 .history summary { cursor: pointer; color: var(--accent); font-weight: 650; }

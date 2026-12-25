@@ -1,5 +1,7 @@
 """End to end: a fake CDR (serving real saved responses) -> ingest -> API."""
 
+import asyncio
+
 import httpx
 import pytest
 from conftest import load
@@ -141,6 +143,7 @@ def test_lvr_band_edges_match_one_band(engine, whole_percent):
         offer = client.get("/rates", params={"lvr": 0.8}).json()[0]
         assert offer["lvr_rule"] == "LVR above 70% and up to 80% · bank tier"
         assert offer["last_seen_at"].endswith("Z")
+        assert offer["last_seen_status"] in {"current", "stale", "unknown"}
         assert at(0.85) == [6.5]
         assert at(0.96) == []  # above every band
     finally:
@@ -578,3 +581,244 @@ def test_trends_close_on_brisbane_sunday_and_month_end(engine):
         ]
     finally:
         app.dependency_overrides.clear()
+
+
+def _home_loan(name, rate, *, tier=None):
+    lending = {
+        "lendingRateType": "VARIABLE",
+        "rate": rate,
+        "loanPurpose": "OWNER_OCCUPIED",
+        "repaymentType": "PRINCIPAL_AND_INTEREST",
+    }
+    if tier:
+        lending["tiers"] = [tier]
+    return {
+        "productId": name,
+        "name": name,
+        "productCategory": "RESIDENTIAL_MORTGAGES",
+        "lendingRates": [lending],
+    }
+
+
+def test_known_lvr_bands_rank_ahead_of_unknown_limits_before_grouping(engine):
+    from datetime import UTC, datetime
+
+    from bank_rate_radar.normalise import normalise_product
+
+    category = "RESIDENTIAL_MORTGAGES"
+    band_80 = {"name": "LVR", "unitOfMeasure": "PERCENT", "minimumValue": "0.70", "maximumValue": "0.80"}
+    band_60 = {"name": "LVR", "unitOfMeasure": "PERCENT", "minimumValue": "0", "maximumValue": "0.60"}
+    offers = [
+        ("cba", "Unknown Cheap", ".05", None),
+        ("cba", "Known Match Slow", ".062", band_80),
+        ("ing", "Known Match Fast", ".058", band_80),
+        ("ing", "Unknown Mid", ".055", None),
+        ("cba", "Outside Band", ".04", band_60),
+    ]
+    by_brand = {"cba": [], "ing": []}
+    for brand, name, rate, tier in offers:
+        records, _ = normalise_product(brand, _home_loan(name, rate, tier=tier))
+        by_brand[brand].extend(records)
+    with engine.begin() as conn:
+        for brand, records in by_brand.items():
+            db.store_rates(conn, brand, category, records, datetime.now(UTC))
+    app.dependency_overrides[get_engine] = lambda: engine
+    try:
+        client = TestClient(app)
+        unfiltered = [r["product"] for r in client.get("/rates", params={"limit": 10}).json()]
+        assert unfiltered[0] == "Outside Band"
+        rows = client.get("/rates", params={"lvr": 0.8, "limit": 10}).json()
+        assert [r["product"] for r in rows] == [
+            "Known Match Fast",
+            "Known Match Slow",
+            "Unknown Cheap",
+            "Unknown Mid",
+        ]
+        assert [r["rate_percent"] for r in rows[:2]] == [5.8, 6.2]
+        assert [r["rate_percent"] for r in rows[2:]] == [5.0, 5.5]
+        grouped = client.get("/rates", params={"lvr": 0.8, "one_per_product": True, "limit": 2}).json()
+        assert [r["product"] for r in grouped] == ["Known Match Fast", "Known Match Slow"]
+        saver, _ = normalise_product(
+            "cba",
+            {
+                "productId": "save",
+                "name": "Saver",
+                "productCategory": "TRANS_AND_SAVINGS_ACCOUNTS",
+                "depositRates": [{"depositRateType": "VARIABLE", "rate": "0.04"}],
+            },
+        )
+        with engine.begin() as conn:
+            db.store_rates(conn, "cba", "TRANS_AND_SAVINGS_ACCOUNTS", saver, datetime.now(UTC))
+        savings = client.get("/rates", params={"category": "TRANS_AND_SAVINGS_ACCOUNTS"}).json()
+        assert [r["rate_percent"] for r in savings] == [4.0]
+    finally:
+        app.dependency_overrides.pop(get_engine)
+
+
+def test_last_seen_is_stale_only_after_brisbane_0600_refresh(engine, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from bank_rate_radar.api import last_seen_status
+    from bank_rate_radar.normalise import normalise_product
+
+    # 25 Dec 2026 20:00 UTC is 26 Dec 06:00 Brisbane.
+    seen = datetime(2026, 12, 24, 20, 5, tzinfo=UTC)  # 25 Dec 06:05 Brisbane
+    before = datetime(2026, 12, 25, 19, 30, tzinfo=UTC)  # 26 Dec 05:30 Brisbane
+    after = datetime(2026, 12, 25, 20, 5, tzinfo=UTC)  # 26 Dec 06:05 Brisbane
+    assert last_seen_status(seen, before) == "current"
+    assert last_seen_status(seen, after) == "stale"
+    assert last_seen_status(None, after) == "unknown"
+    assert last_seen_status(after - timedelta(minutes=1), after) == "current"
+
+    records, _ = normalise_product("cba", _home_loan("Fresh Loan", ".06"))
+    with engine.begin() as conn:
+        db.store_rates(conn, "cba", "RESIDENTIAL_MORTGAGES", records, seen)
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            value = before
+            return value if tz is None else value.astimezone(tz)
+
+    monkeypatch.setattr("bank_rate_radar.api.datetime", Frozen)
+    app.dependency_overrides[get_engine] = lambda: engine
+    try:
+        client = TestClient(app)
+        assert client.get("/rates").json()[0]["last_seen_status"] == "current"
+        Frozen.now = classmethod(lambda cls, tz=None: after if tz is None else after.astimezone(tz))
+        assert client.get("/rates").json()[0]["last_seen_status"] == "stale"
+    finally:
+        app.dependency_overrides.pop(get_engine)
+
+
+async def test_missing_product_is_not_retried_and_does_not_withdraw_rates(engine):
+    listing = load("cba_mortgage_list.json")
+    variable = load("cba_variable_home_loan.json")
+    listing["data"]["products"] = [
+        {**listing["data"]["products"][0], "productId": variable["data"]["productId"]},
+        {**listing["data"]["products"][0], "productId": "gone"},
+    ]
+    listing["meta"] = {"totalRecords": 2, "totalPages": 1}
+    hits = {"gone": 0}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.host == "register.example":
+            return httpx.Response(200, json=load("register_brands.json"))
+        if req.url.host != CBA:
+            return httpx.Response(503)
+        if req.url.path.endswith("/banking/products"):
+            return httpx.Response(200, headers={"x-v": "5"}, json=listing)
+        if req.url.path.endswith("/gone"):
+            hits["gone"] += 1
+            return httpx.Response(404)
+        if req.headers.get("x-v") != "7":
+            return httpx.Response(406, headers={"x-v": "7"}, json=load("cba_unsupported_version.json"))
+        return httpx.Response(200, headers={"x-v": "7"}, json=variable)
+
+    settings = Settings(register_url=REGISTER, concurrency_per_brand=2, retry_backoff_seconds=0)
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    first = {r.brand: r for r in await run(engine, settings, ["CommBank"], ("RESIDENTIAL_MORTGAGES",), http=http)}
+    assert first["CommBank"].error is None
+    assert first["CommBank"].product_errors == 1
+    assert first["CommBank"].new == 6
+    assert first["CommBank"].withdrawn == 0
+    assert hits["gone"] == 1
+
+    with engine.connect() as conn:
+        active = conn.execute(select(db.rates.c.active)).all()
+    assert active and all(row.active for row in active)
+
+
+async def test_502_and_connect_errors_recover_without_stopping_other_banks(engine):
+    listing = load("cba_mortgage_list.json")
+    variable = load("cba_variable_home_loan.json")
+    listing["data"]["products"] = [
+        {**listing["data"]["products"][0], "productId": variable["data"]["productId"]},
+    ]
+    listing["meta"] = {"totalRecords": 1, "totalPages": 1}
+    attempts = {"list": 0}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.host == "register.example":
+            return httpx.Response(200, json=load("register_brands.json"))
+        if req.url.host != CBA:
+            raise httpx.ConnectError("down", request=req)
+        if req.url.path.endswith("/banking/products"):
+            attempts["list"] += 1
+            if attempts["list"] == 1:
+                return httpx.Response(502)
+            return httpx.Response(200, headers={"x-v": "5"}, json=listing)
+        if req.headers.get("x-v") != "7":
+            return httpx.Response(406, headers={"x-v": "7"}, json=load("cba_unsupported_version.json"))
+        return httpx.Response(200, headers={"x-v": "7"}, json=variable)
+
+    settings = Settings(register_url=REGISTER, concurrency_per_brand=2, retry_backoff_seconds=0)
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    reports = {
+        r.brand: r for r in await run(engine, settings, ["CommBank", "Westpac"], ("RESIDENTIAL_MORTGAGES",), http=http)
+    }
+    assert reports["CommBank"].error is None
+    assert reports["CommBank"].new == 6
+    assert attempts["list"] == 2
+    assert reports["Westpac"].error
+
+
+async def test_ingest_bounds_simultaneous_banks_and_keeps_register_order(engine):
+    brands = [
+        {
+            "dataHolderBrandId": f"brand-{i}",
+            "brandName": f"Bank {i}",
+            "publicBaseUri": f"https://bank{i}.example",
+        }
+        for i in range(6)
+    ]
+    registry = {"data": brands, "links": {}, "meta": {"totalRecords": 6, "totalPages": 1}}
+    active: dict[str, int] = {}
+    peak = 0
+    lock = asyncio.Lock()
+
+    async def handler(req: httpx.Request) -> httpx.Response:
+        nonlocal peak
+        if req.url.host == "register.example":
+            return httpx.Response(200, json=registry)
+        host = req.url.host or ""
+        async with lock:
+            active[host] = active.get(host, 0) + 1
+            peak = max(peak, len(active))
+        try:
+            await asyncio.sleep(0.03)
+            if host == "bank0.example":
+                raise httpx.ConnectError("down", request=req)
+            return httpx.Response(
+                200,
+                headers={"x-v": "5"},
+                json={"data": {"products": []}, "links": {}, "meta": {"totalRecords": 0, "totalPages": 1}},
+            )
+        finally:
+            async with lock:
+                active[host] -= 1
+                if active[host] == 0:
+                    del active[host]
+
+    settings = Settings(
+        register_url=REGISTER,
+        concurrency_per_brand=2,
+        brand_concurrency=2,
+        retry_backoff_seconds=0,
+    )
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    reports = await asyncio.wait_for(
+        run(engine, settings, None, ("RESIDENTIAL_MORTGAGES",), http=http),
+        timeout=5,
+    )
+    assert [r.brand for r in reports] == [f"Bank {i}" for i in range(6)]
+    assert peak == 2
+    assert reports[0].error
+    assert all(r.error is None for r in reports[1:])
+
+
+def test_brand_concurrency_cannot_deadlock_the_daily_job():
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        Settings(brand_concurrency=0)
