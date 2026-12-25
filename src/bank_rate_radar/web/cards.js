@@ -8,7 +8,7 @@ const colesSources = {
 };
 const products = [
   {
-    name: "HSBC Everyday Global", type: "Debit", fee: 0, fx: 0, rule: "tap",
+    image: "hsbc", name: "HSBC Everyday Global", type: "Debit", fee: 0, fx: 0, rule: "tap",
     terms: "2% on eligible AUD taps under $100, up to $50/month. Deposit $2,000 or more before the last business day each month to stay eligible. Australian merchant or processor required. Business, gambling and government payments excluded.",
     sources: {
       "Account fees": "https://www.hsbc.com.au/accounts/products/everyday-global/",
@@ -16,17 +16,17 @@ const products = [
     },
   },
   {
-    name: "Bankwest Zero Platinum Mastercard", type: "Credit", fee: 0, fx: 0, rule: "zero",
+    image: "zero", name: "Bankwest Zero Platinum Mastercard", type: "Credit", fee: 0, fx: 0, rule: "zero",
     terms: "Platinum tier only. No minimum spend for the fee savings. No rewards counted. Cash advances can incur fees and interest.",
     sources: {"Card fees": "https://www.bankwest.com.au/credit-cards/no-annual-fee"},
   },
   {
-    name: "Coles Rewards Mastercard", type: "Credit", fee: 99, fx: 3, rule: "rewards", cap: 8000,
+    image: "rewards", name: "Coles Rewards Mastercard", type: "Credit", fee: 99, fx: 3, rule: "rewards", cap: 8000,
     terms: "2 points per $1 at Coles Supermarkets, 1 elsewhere. First $8,000 per statement across both. No extra points for scanning counted.",
     sources: {"Card fees": "https://www.coles.com.au/credit-cards/rewards", ...colesSources},
   },
   {
-    name: "Coles No Annual Fee Mastercard", type: "Credit", fee: 0, fx: 3, rule: "basic", cap: 5000,
+    image: "basic", name: "Coles No Annual Fee Mastercard", type: "Credit", fee: 0, fx: 3, rule: "basic", cap: 5000,
     terms: "1 point per $2 on the first $5,000 per statement.",
     sources: {"Card fees": "https://www.coles.com.au/credit-cards/no-annual-fee", ...colesSources},
   },
@@ -97,10 +97,11 @@ function renderCards() {
   for (const {card, value} of rows.sort((a, b) => b.value.net - a.value.net)) {
     const kind = card.cap ? `from ${value.points.toLocaleString("en-AU")} points` : "cashback";
     output.append(el("article", {class: "row"},
+      el("img", {src: `/card-${card.image}.png`, alt: "", width: 156, height: 100}),
       el("h4", {}, card.name, el("strong", {class: value.net < 0 ? "negative" : ""}, money(value.net))),
       el("p", {}, `${card.type} · ${money(value.reward)} ${kind} − $${card.fee} annual fee − ${money(value.charges)} FX (${card.fx}%)`),
       el("p", {class: "hint"}, card.terms),
-      ...Object.entries(card.sources).map(([label, href]) => el("a", {href, target: "_blank", rel: "noopener noreferrer"}, label))));
+      el("div", {}, ...Object.entries(card.sources).map(([label, href]) => el("a", {href, target: "_blank", rel: "noopener noreferrer"}, label)))));
   }
 }
 
