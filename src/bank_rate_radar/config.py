@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import PositiveInt
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_CATEGORIES = ("RESIDENTIAL_MORTGAGES", "TRANS_AND_SAVINGS_ACCOUNTS", "TERM_DEPOSITS")
@@ -15,6 +16,8 @@ class Settings(BaseSettings):
     # Product-detail requests in flight per bank. Public CDR endpoints are rate
     # limited, so stay polite.
     concurrency_per_brand: int = 4
+    # Banks read at once. Limit simultaneous connections across the register.
+    brand_concurrency: PositiveInt = 12
     retry_backoff_seconds: float = 1.0
 
 

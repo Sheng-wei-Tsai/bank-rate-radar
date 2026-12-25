@@ -10,8 +10,10 @@ Two things make these APIs awkward to consume across 100+ banks:
   endpoint, so later calls skip the extra round trip.
 * Paging. List endpoints page with ``links.next`` absolute URLs.
 
-Transient failures (429 and 5xx) are retried with backoff; ``Retry-After`` is
-honoured when present.
+Transient failures (408, 429 and 5xx, plus connect errors, timeouts and
+truncated JSON) are retried with backoff. ``Retry-After`` is honoured when
+present; if the requested wait exceeds the retry budget the call fails
+instead of retrying early. Other HTTP errors fail immediately.
 """
 
 from __future__ import annotations
@@ -25,8 +27,9 @@ from typing import Any
 import httpx
 
 PRODUCTS_PATH = "/cds-au/v1/banking/products"
-RETRYABLE = {429, 500, 502, 503, 504}
+RETRYABLE = {408, 429, 500, 502, 503, 504}
 MAX_PAGES = 50
+MAX_RETRY_AFTER = 8
 
 
 class CdrError(Exception):
@@ -83,22 +86,45 @@ class CdrClient:
                 raise UnsupportedVersion(url, headers["x-v"], offered)
 
             if resp.status_code in RETRYABLE and attempt < self.retries:
-                await self._sleep(attempt, resp.headers.get("retry-after"))
+                delay = self._retry_delay(attempt, resp.headers.get("retry-after"))
+                if delay is None:
+                    raise CdrError(f"{url}: HTTP {resp.status_code}")
+                await asyncio.sleep(delay)
                 attempt += 1
                 continue
 
             if resp.status_code >= 400:
                 raise CdrError(f"{url}: HTTP {resp.status_code}")
 
+            try:
+                body = resp.json()
+            except ValueError as exc:
+                # A truncated or empty body can be a dropped connection; retry
+                # within the same bound, then surface a CDR error so one product
+                # failure does not abort the bank or withdraw unseen rates.
+                if attempt < self.retries:
+                    await self._sleep(attempt, None)
+                    attempt += 1
+                    continue
+                raise CdrError(f"{url}: invalid JSON") from exc
+
             served = resp.headers.get("x-v", "")
             self.negotiated[key] = int(served) if served.isdigit() else int(headers["x-v"])
-            return resp.json()
+            return body
 
-    async def _sleep(self, attempt: int, retry_after: str | None) -> None:
+    def _retry_delay(self, attempt: int, retry_after: str | None) -> float | None:
+        """Seconds to wait before the next try, or None if Retry-After exceeds the wait budget."""
         delay = self.backoff_seconds * (2**attempt)
         if retry_after and re.fullmatch(r"\d+", retry_after):
-            delay = max(delay, min(int(retry_after), 60))
-        await asyncio.sleep(delay)
+            requested = int(retry_after)
+            if requested > MAX_RETRY_AFTER:
+                return None
+            delay = max(delay, requested)
+        return delay
+
+    async def _sleep(self, attempt: int, retry_after: str | None) -> None:
+        delay = self._retry_delay(attempt, retry_after)
+        await asyncio.sleep(delay if delay is not None else 0)
 
     async def paged(self, url: str, params: dict[str, Any] | None, items_key: str | None) -> AsyncIterator[dict]:
         """Yield items from every page, following links.next."""

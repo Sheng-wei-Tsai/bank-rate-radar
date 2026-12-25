@@ -1,6 +1,9 @@
 """The web page: served with a strict security policy, and safe with untrusted bank data."""
 
+import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -148,3 +151,33 @@ def test_rankings_have_opt_in_restrictions_and_plain_labels():
     assert "80% (20% deposit)" in html and "comparison rate includes most fees" in html
     assert "one_per_product: true" in js and "Unusually high: confirm with the bank" in js
     assert "percentage points" in js and " bps" not in js
+    assert "LVR limit unknown · eligibility not confirmed" in js
+    assert "inferred from name" in js
+    assert "confirm eligibility with the bank" in js
+    assert "confirm with the bank" in js
+    assert "Last seen unknown" in js and "Stale · last seen" in js
+    assert "Australia/Brisbane" in js
+    assert "other rates for that product are grouped" in html
+    assert "listed before offers whose LVR limit is unknown" in html
+    assert "not approval" in html
+    assert "06:00 Brisbane" in html
+    assert "Math.max(0, diff)" not in js
+    assert "vsFirstYear(diff)" in js
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node required for the JavaScript display check")
+def test_year_one_interest_delta_keeps_its_sign_and_zero_is_neutral():
+    js = (WEB / "app.js").read_text()
+    money = re.search(r"const money = value => value\.toLocaleString\(\"en-AU\", \{.*?\}\);", js, re.S)
+    helper = re.search(r"function vsFirstYear\(diff\) \{.*?\n\}", js, re.S)
+    assert money and helper
+    script = (
+        money.group(0)
+        + "\n"
+        + helper.group(0)
+        + "\nconsole.log(JSON.stringify(["
+        + "vsFirstYear(1201.4), vsFirstYear(-1201.4), vsFirstYear(0), vsFirstYear(0.4), vsFirstYear(-0.4)"
+        + "]));\n"
+    )
+    shown = json.loads(subprocess.check_output(["node", "-e", script], text=True))
+    assert shown == ["+$1,201 vs #1", "-$1,201 vs #1", "$0 vs #1", "$0 vs #1", "$0 vs #1"]
