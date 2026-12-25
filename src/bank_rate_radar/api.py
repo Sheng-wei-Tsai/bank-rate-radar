@@ -114,6 +114,7 @@ class Rate(BaseModel):
     more_rates: int
     last_changed_at: UtcDatetime
     last_seen_at: UtcDatetime
+    last_seen_status: Literal["current", "stale", "unknown"]
     lvr_rule: str | None
 
 
@@ -198,6 +199,24 @@ def _tier_band(row):
 
 def _lvr_band(row):
     return _tier_band(row) or name_lvr_band(row.product_name)
+
+
+BRISBANE = timezone(timedelta(hours=10))
+REFRESH_HOUR = 6
+
+
+def expected_refresh(now: datetime | None = None) -> datetime:
+    """Most recent 06:00 Brisbane daily ingest that should already have finished."""
+    local = _as_utc(now or datetime.now(UTC)).astimezone(BRISBANE)
+    today = local.replace(hour=REFRESH_HOUR, minute=0, second=0, microsecond=0)
+    return today if local >= today else today - timedelta(days=1)
+
+
+def last_seen_status(last_seen_at: datetime | None, now: datetime | None = None) -> str:
+    if last_seen_at is None:
+        return "unknown"
+    seen = _as_utc(last_seen_at).astimezone(BRISBANE)
+    return "stale" if seen < expected_refresh(now) else "current"
 
 
 def _lvr_rule(row):
@@ -350,14 +369,18 @@ def list_rates(
     home_loans = wanted_kind == "lending" and category == "RESIDENTIAL_MORTGAGES"
     # Count all matching siblings, even beyond the page. Keep only the rows to display.
     counts = Counter()
-    selected = []
+    matched = []
     with engine.connect() as conn:
         for row in conn.execute(q):
-            if lvr_d is not None and (band := _lvr_band(row)):
-                low, high = band
-                # At a shared edge (e.g. 80%), only the lower band matches.
-                if (low is not None and low != 0 and lvr_d <= low) or (high is not None and lvr_d > high):
-                    continue
+            known_lvr = False
+            if lvr_d is not None:
+                band = _lvr_band(row)
+                if band:
+                    low, high = band
+                    # At a shared edge (e.g. 80%), only the lower band matches.
+                    if (low is not None and low != 0 and lvr_d <= low) or (high is not None and lvr_d > high):
+                        continue
+                    known_lvr = True
             note = purpose_note(row.product_name, row.tier_name) if home_loans else None
             if note and not include_special:
                 continue
@@ -366,8 +389,19 @@ def list_rates(
                 continue
             product = (row.brand, row.product_name)
             counts[product] += 1
-            if len(selected) < limit and (not one_per_product or counts[product] == 1):
-                selected.append((row, restricted, note))
+            matched.append((row, restricted, note, known_lvr))
+    # Known matching bands stay ahead of unknown limits, then grouping and the page limit.
+    # Rate order from the query is preserved inside each group.
+    if lvr_d is not None:
+        matched.sort(key=lambda item: 0 if item[3] else 1)
+    selected = []
+    grouped = Counter()
+    for row, restricted, note, _known in matched:
+        product = (row.brand, row.product_name)
+        grouped[product] += 1
+        if len(selected) < limit and (not one_per_product or grouped[product] == 1):
+            selected.append((row, restricted, note))
+    now = datetime.now(UTC)
     return [
         Rate(
             restricted=restricted,
@@ -388,6 +422,7 @@ def list_rates(
             conditions=row.conditions or [],
             last_changed_at=row.last_changed_at,
             last_seen_at=row.last_seen_at,
+            last_seen_status=last_seen_status(row.last_seen_at, now),
             lvr_rule=_lvr_rule(row),
         )
         for row, restricted, note in selected

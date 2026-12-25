@@ -145,12 +145,15 @@ async def run(
             for name in sorted(missing):
                 log.warning("brand not in the CDR Register: %s", name)
         db.create_schema(engine)
-        # Banks are independent, so read them concurrently; each bank gets its own request limit.
-        return list(
-            await asyncio.gather(
-                *(ingest_brand(client, engine, b, categories, settings.concurrency_per_brand) for b in selected)
-            )
-        )
+        # Banks are independent, so read them concurrently, but only a few at a time.
+        # Each bank still gets its own request limit, and gather keeps Register order.
+        limit = asyncio.Semaphore(settings.brand_concurrency)
+
+        async def one(brand: dict) -> BrandReport:
+            async with limit:
+                return await ingest_brand(client, engine, brand, categories, settings.concurrency_per_brand)
+
+        return list(await asyncio.gather(*(one(b) for b in selected)))
     finally:
         if owns_http:
             await http.aclose()
