@@ -138,6 +138,9 @@ def test_lvr_band_edges_match_one_band(engine, whole_percent):
         assert at(0.5) == [6.0]
         assert at(0.7) == [6.0]
         assert at(0.8) == [6.2]
+        offer = client.get("/rates", params={"lvr": 0.8}).json()[0]
+        assert offer["lvr_rule"] == "LVR above 70% and up to 80% · bank tier"
+        assert offer["last_seen_at"].endswith("Z")
         assert at(0.85) == [6.5]
         assert at(0.96) == []  # above every band
     finally:
@@ -532,3 +535,46 @@ def test_term_filter_matches_equivalent_periods_and_preserves_bank_terms(engine,
             assert client.get("/rates", params={"category": category, "term": term}).json() == []
     finally:
         app.dependency_overrides.pop(get_engine)
+
+
+def test_trends_close_on_brisbane_sunday_and_month_end(engine):
+    from datetime import UTC, datetime
+
+    from bank_rate_radar.normalise import normalise_product
+
+    category = "RESIDENTIAL_MORTGAGES"
+    with engine.begin() as conn:
+        # 31 Jan 2027 is Sunday. Brisbane crosses both boundaries at 14:00 UTC.
+        for at, value in [
+            ("2027-01-22T01:00", "0.060"),
+            ("2027-01-31T13:59", "0.062"),
+            ("2027-01-31T14:00", "0.065"),
+            ("2027-02-01T03:00", "0.061"),
+            ("2027-02-10T02:00", "0.061"),
+        ]:
+            records, _ = normalise_product(
+                "cba",
+                {
+                    "productId": "loan",
+                    "name": "Loan",
+                    "productCategory": category,
+                    "lendingRates": [{"lendingRateType": "VARIABLE", "rate": value}],
+                },
+            )
+            db.store_rates(conn, "cba", category, records, datetime.fromisoformat(at).replace(tzinfo=UTC))
+
+    app.dependency_overrides[get_engine] = lambda: engine
+    try:
+        client = TestClient(app)
+        offers = client.get(f"/trend-products?brand_id=cba&category={category}").json()
+        assert len(offers) == 1
+        assert client.get(f"/trend-products?brand_id=ing&category={category}").json() == []
+        url = f"/rates/{offers[0]['key']}/history"
+        weekly = client.get(url, params={"interval": "week"}).json()["points"]
+        assert [p["rate_percent"] for p in weekly] == [6, 6.2, 6.1, 6.1]
+        assert client.get(url, params={"interval": "month"}).json()["points"] == [
+            {"date": "2027-01-31", "rate_percent": 6.2},
+            {"date": "2027-02-10", "rate_percent": 6.1},
+        ]
+    finally:
+        app.dependency_overrides.clear()

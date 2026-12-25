@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
@@ -35,6 +35,7 @@ PAGES = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/app.css": ("app.css", "text/css; charset=utf-8"),
     "/logo.svg": ("logo.svg", "image/svg+xml"),
+    "/banks.png": ("banks.png", "image/png"),
 }
 # The page loads only its own files and calls only this API. Bank data is shown as
 # text, and this policy blocks any injected script even if that ever slipped.
@@ -88,6 +89,7 @@ UtcDatetime = Annotated[datetime, AfterValidator(_as_utc)]
 
 
 class Brand(BaseModel):
+    id: str
     name: str
     last_ingested_at: UtcDatetime | None
     last_error: str | None
@@ -111,6 +113,8 @@ class Rate(BaseModel):
     unusual: bool
     more_rates: int
     last_changed_at: UtcDatetime
+    last_seen_at: UtcDatetime
+    lvr_rule: str | None
 
 
 class Change(BaseModel):
@@ -160,9 +164,7 @@ def health(engine: EngineDep) -> dict:
 @app.get("/brands", response_model=list[Brand])
 def list_brands(engine: EngineDep) -> list[dict]:
     with engine.connect() as conn:
-        rows = conn.execute(
-            select(db.brands.c.name, db.brands.c.last_ingested_at, db.brands.c.last_error).order_by(db.brands.c.name)
-        )
+        rows = conn.execute(select(db.brands).order_by(db.brands.c.name))
         return [dict(r._mapping) for r in rows]
 
 
@@ -187,11 +189,32 @@ def name_lvr_band(product: str) -> tuple[Decimal | None, Decimal | None] | None:
     return (value, None) if operator == ">" else (None, value)
 
 
-def _lvr_band(row):
+def _tier_band(row):
     if row.tier_kind == "LVR" or (row.category == "RESIDENTIAL_MORTGAGES" and row.tier_unit == "PERCENT"):
         if row.tier_min is not None or row.tier_max is not None:
             return _percent_bounds(row)
-    return name_lvr_band(row.product_name)
+    return None
+
+
+def _lvr_band(row):
+    return _tier_band(row) or name_lvr_band(row.product_name)
+
+
+def _lvr_rule(row):
+    if row.category != "RESIDENTIAL_MORTGAGES":
+        return None
+    tier = _tier_band(row)
+    band = tier or name_lvr_band(row.product_name)
+    if not band:
+        return None
+    low, high = band
+    limits = []
+    if low:
+        limits.append(f"above {float(low * 100):g}%")
+    if high is not None:
+        limits.append(f"up to {float(high * 100):g}%")
+    source = "bank tier" if tier else "inferred from name"
+    return f"LVR {' and '.join(limits)} · {source}" if limits else None
 
 
 SPECIAL_PURPOSES = [
@@ -364,6 +387,8 @@ def list_rates(
             tier=_tier_label(row),
             conditions=row.conditions or [],
             last_changed_at=row.last_changed_at,
+            last_seen_at=row.last_seen_at,
+            lvr_rule=_lvr_rule(row),
         )
         for row, restricted, note in selected
     ]
@@ -412,15 +437,71 @@ def list_changes(
         ]
 
 
+@app.get("/trend-products")
+def trend_products(brand_id: str, category: str, engine: EngineDep) -> list[dict]:
+    """All active offers for this bank, including tiers outside the rankings."""
+    r = db.rates.c
+    kind = "lending" if category == "RESIDENTIAL_MORTGAGES" else "deposit"
+    query = (
+        select(db.rates)
+        .where(r.active.is_(True), r.brand_id == brand_id, r.category == category, r.kind == kind)
+        .order_by(r.product_name, r.rate_type, r.term, r.rate, r.key)
+    )
+    with engine.connect() as conn:
+        return [
+            dict(
+                key=row.key,
+                product=row.product_name,
+                rate_type=row.rate_type,
+                term=row.term,
+                restricted=is_restricted(row.product_name, row.conditions or [], kind=row.kind),
+                special=purpose_note(row.product_name, row.tier_name) if kind == "lending" else None,
+                purpose=row.loan_purpose,
+                repayment=row.repayment_type,
+                tier=_tier_label(row),
+                rate_percent=_pct(row.rate),
+            )
+            for row in conn.execute(query)
+        ]
+
+
+def _period_rates(rate, changes, interval):
+    """Reconstruct closing rates from changes, bounded by actual tracking dates."""
+    brisbane = timezone(timedelta(hours=10))
+
+    def local_day(at):
+        return _as_utc(at).astimezone(brisbane).date()
+
+    first, last = local_day(rate.first_seen_at), local_day(rate.last_seen_at)
+    end = last
+    ends = []
+    while end >= first and len(ends) < 12:
+        ends.append(end)
+        start = end.replace(day=1) if interval == "month" else end - timedelta(days=end.weekday())
+        end = start - timedelta(days=1)
+
+    value = rate.rate
+    points = []
+    for end in ends:
+        while changes and local_day(changes[-1].observed_at) > end:
+            value = changes.pop().old_rate
+        points.append({"date": end, "rate_percent": _pct(value)})
+    return points[::-1]
+
+
 @app.get("/rates/{key}/history")
-def rate_history(key: str, engine: EngineDep) -> dict:
+def rate_history(key: str, engine: EngineDep, interval: Literal["week", "month"] | None = None) -> dict:
     with engine.connect() as conn:
         rate = conn.execute(select(db.rates).where(db.rates.c.key == key)).first()
         if rate is None:
             raise HTTPException(404, "Unknown rate key")
         changes = conn.execute(
-            select(db.rate_changes).where(db.rate_changes.c.rate_key == key).order_by(db.rate_changes.c.observed_at)
+            select(db.rate_changes)
+            .where(db.rate_changes.c.rate_key == key)
+            .order_by(db.rate_changes.c.observed_at, db.rate_changes.c.id)
         )
+        if interval:
+            return {"key": key, "points": _period_rates(rate, changes.all(), interval)}
         return {
             "key": key,
             "product": rate.product_name,

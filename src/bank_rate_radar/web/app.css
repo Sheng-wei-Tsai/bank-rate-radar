@@ -46,7 +46,6 @@ h1 { margin: 0; font-size: clamp(1.75rem, 5vw, 2.5rem); line-height: 1.15; lette
 .more ul { margin: 0; padding-left: 1.1rem; }
 .warning { background: var(--signal); color: var(--brand); font-weight: 650; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-/* Up is bad for a borrower and good for a saver, so no colour judgement. */
 .points { font-weight: 650; font-variant-numeric: tabular-nums; color: var(--ink); }
 .empty, .error { padding: 16px; background: var(--card); border: 1px dashed var(--line); border-radius: 12px; }
 .error { color: var(--error); }
@@ -61,3 +60,192 @@ h1 { margin: 0; font-size: clamp(1.75rem, 5vw, 2.5rem); line-height: 1.15; lette
   .row > summary .nums { grid-column: 2; text-align: left; }
   .more { padding-left: 14px; }
 }
+.rise { color: var(--error); }
+.fall { color: var(--accent); }
+#trends { padding: 16px; }
+#trends h2 { margin: 0 0 12px; }
+#trends label { flex: 1 1 120px; min-width: 0; }
+#trends label:first-child { flex-basis: 40%; }
+#trends label:last-child { flex-basis: 100%; }
+#trends select { width: 100%; }
+:is(#trends, .history) svg { display: block; width: 100%; max-height: 230px; color: var(--accent); }
+.trend-value { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.trend-value strong { font-size: 1.6rem; margin-right: 8px; }
+.trend-dates { display: flex; justify-content: space-between; color: var(--muted); font-size: .8rem; }
+:is(#trends, .history) summary { cursor: pointer; margin: 10px 0; font-size: .875rem; }
+:is(#trends, .history) table { width: 100%; text-align: left; font-size: .875rem; }
+:is(#trends, .history) td { text-align: right; }
+
+.budget { margin-bottom: 14px; padding: 12px 16px; }
+.budget > summary { display: block; padding: 0; font-weight: 650; }
+.budget > summary::before { content: "+ "; color: var(--accent); }
+.budget[open] > summary::before { content: "− "; }
+#budget { margin-top: 12px; align-items: flex-end; }
+#budget label { flex: 1 1 130px; min-width: 0; }
+#budget input, #budget button, .history select {
+  border: 1px solid var(--line); border-radius: 8px; background: var(--card);
+  font: inherit; color: var(--ink); padding: 8px 10px; min-height: 40px;
+}
+#budget button { cursor: pointer; font-size: .9rem; }
+#budget button[type=submit] { background: var(--accent); color: var(--accent-ink); }
+#estimate:empty { display: none; }
+#estimate { font-size: .9rem; padding-left: 12px; border-left: 3px solid var(--accent); }
+.fit { font-size: .81rem; margin-top: 5px; }
+.payment { font-weight: 650; color: var(--accent); }
+.history { margin-top: 12px; }
+.history summary { cursor: pointer; color: var(--accent); font-weight: 650; }
+.history select { margin: 8px 0; }
+
+.bank-name, .bank-picker, .trend-head { display: flex; gap: 9px; align-items: center; min-width: 0; }
+.bank-icon {
+  display: inline-grid; vertical-align: middle; place-items: center; flex: none;
+  width: 48px; height: 32px; border-radius: 6px; background: var(--tag);
+  color: var(--muted); font-size: .8rem; font-weight: 700; box-shadow: 0 0 0 1px var(--line);
+}
+.trend-head { justify-content: space-between; margin-bottom: 10px; }
+#trends .trend-head h2 { margin: 0; }
+#trends button { cursor: pointer; background: var(--card); border: 1px solid var(--line); color: var(--ink); border-radius: 8px; padding: 8px 12px; font: inherit; font-size: .88rem; }
+#trends .trend-head button { background: var(--accent); color: var(--accent-ink); }
+#trends button:disabled { opacity: .55; cursor: default; }
+#trends .filters { border-left: 4px solid var(--series); padding: 4px 0 4px 12px; align-items: end; gap: 8px; margin-bottom: 14px; }
+#trends select { min-width: 0; }
+#trends .bank-picker select { flex: 1; }
+.series-0 { --series: #087963; }
+.series-1 { --series: #345ace; }
+.series-2 { --series: #ab5016; }
+.series-3 { --series: #963691; }
+@media (prefers-color-scheme: dark) {
+  .series-0 { --series: #4dd6ae; }
+  .series-1 { --series: #88afff; }
+  .series-2 { --series: #ffb16a; }
+  .series-3 { --series: #f797e6; }
+}
+#trends svg g { color: var(--series); }
+.legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px,100%),1fr)); gap: 8px; }
+.legend > div { display: grid; grid-template-columns: 1fr auto; border-top: 3px solid var(--series); padding-top: 6px; align-items: center; font-size: .88rem; gap: 4px; }
+.legend small { grid-column: 1 / -1; color: var(--muted); }
+.scroll { overflow-x: auto; }
+#trends .scroll th { min-width: 90px; text-align: right; }
+#trends .scroll th:first-child { text-align: left; }
+@media (max-width: 560px) {
+  #trends .filters label:first-child { flex-basis: 65%; }
+  #trends > .filters label:first-child { flex-basis: 100%; }
+  .legend > div { display: flex; flex-wrap: wrap; justify-content: space-between; }
+  .legend small { flex-basis: 100%; }
+}
+/* CDR brand register logos and website icons, 10 columns. */
+.bank-icon[data-bank="Alex.Bank"] { background: white url(/banks.png) -0px -0px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="AMP Bank GO"] { background: white url(/banks.png) -48px -0px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="MyState Bank"] { background: white url(/banks.png) -96px -0px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="PayPal Australia"] { background: white url(/banks.png) -144px -0px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Thriday"] { background: white url(/banks.png) -192px -0px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="HSBC Bank Australia Limited – Wholesale Banking"] { background: white url(/banks.png) -240px -0px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Revolut"] { background: white url(/banks.png) -288px -0px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Greater Bank"] { background: white url(/banks.png) -336px -0px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Arab Bank Australia Limited"] { background: white url(/banks.png) -384px -0px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Northern Inland Credit Union Limited"] { background: white url(/banks.png) -432px -0px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="ME Bank - ME Go"] { background: white url(/banks.png) -0px -32px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Great Southern Bank Business+"] { background: white url(/banks.png) -48px -32px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Police Bank"] { background: white url(/banks.png) -96px -32px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Border Bank"] { background: white url(/banks.png) -144px -32px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Westpac"] { background: white url(/banks.png) -192px -32px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="NATIONAL AUSTRALIA BANK"] { background: #24344b url(/banks.png) -240px -32px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="ANZ"] { background: white url(/banks.png) -288px -32px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="CommBank"] { background: white url(/banks.png) -336px -32px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Regional Australia Bank"] { background: white url(/banks.png) -384px -32px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="ING BANK (Australia) Ltd"] { background: white url(/banks.png) -432px -32px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="AMP - My AMP"] { background: #24344b url(/banks.png) -0px -64px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="CommFCU"] { background: white url(/banks.png) -48px -64px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Rabobank"] { background: white url(/banks.png) -96px -64px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Bankwest"] { background: white url(/banks.png) -144px -64px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="First Option Bank"] { background: white url(/banks.png) -192px -64px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Beyond Bank Australia"] { background: white url(/banks.png) -240px -64px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Cairns bank"] { background: white url(/banks.png) -288px -64px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Teachers Mutual Bank"] { background: white url(/banks.png) -336px -64px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Geelong Bank"] { background: white url(/banks.png) -384px -64px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="IMB Bank"] { background: white url(/banks.png) -432px -64px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Suncorp Bank"] { background: white url(/banks.png) -0px -96px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Southern Cross Credit Union"] { background: white url(/banks.png) -48px -96px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Bank of Sydney"] { background: white url(/banks.png) -96px -96px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Australian Military Bank"] { background: white url(/banks.png) -144px -96px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="RSL Money"] { background: white url(/banks.png) -192px -96px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Bank First"] { background: white url(/banks.png) -240px -96px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Up"] { background: white url(/banks.png) -288px -96px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Broken Hill Bank"] { background: white url(/banks.png) -336px -96px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Bendigo Bank"] { background: white url(/banks.png) -384px -96px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Defence Bank"] { background: white url(/banks.png) -432px -96px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Summerland Bank"] { background: white url(/banks.png) -0px -128px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Dnister"] { background: white url(/banks.png) -48px -128px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Queensland Country Bank"] { background: white url(/banks.png) -96px -128px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Central Murray Bank"] { background: white url(/banks.png) -144px -128px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="P&N Bank"] { background: white url(/banks.png) -192px -128px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="BCU Bank"] { background: white url(/banks.png) -240px -128px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Credit Union SA"] { background: white url(/banks.png) -288px -128px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Gateway Bank"] { background: white url(/banks.png) -336px -128px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Qudos Bank"] { background: white url(/banks.png) -384px -128px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Fire Service Credit Union"] { background: white url(/banks.png) -432px -128px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="MoveBank"] { background: white url(/banks.png) -0px -160px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="St.George Bank"] { background: white url(/banks.png) -48px -160px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="BankSA"] { background: white url(/banks.png) -96px -160px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Bank of Melbourne"] { background: white url(/banks.png) -144px -160px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Auswide Bank Ltd"] { background: white url(/banks.png) -192px -160px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="UniBank"] { background: white url(/banks.png) -240px -160px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Firefighters Mutual Bank"] { background: white url(/banks.png) -288px -160px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Health Professionals Bank"] { background: white url(/banks.png) -336px -160px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Bank Australia"] { background: white url(/banks.png) -384px -160px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="HSBC"] { background: white url(/banks.png) -432px -160px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Tyro Payments"] { background: white url(/banks.png) -0px -192px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Judo Bank"] { background: white url(/banks.png) -48px -192px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Macquarie Bank Limited"] { background: white url(/banks.png) -96px -192px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Coles Credit Cards"] { background: white url(/banks.png) -144px -192px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Kogan Money Credit Cards"] { background: white url(/banks.png) -192px -192px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Qantas Money Credit Cards"] { background: white url(/banks.png) -240px -192px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Aussie Home Loans"] { background: white url(/banks.png) -288px -192px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Ubank"] { background: white url(/banks.png) -336px -192px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="gmcu"] { background: white url(/banks.png) -384px -192px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Laboratories Credit Union"] { background: white url(/banks.png) -432px -192px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Coastline Bank"] { background: white url(/banks.png) -0px -224px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Unity Bank"] { background: white url(/banks.png) -48px -224px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="The Capricornian"] { background: white url(/banks.png) -96px -224px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="BankVic"] { background: white url(/banks.png) -144px -224px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="SWSbank"] { background: white url(/banks.png) -192px -224px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="MyCard"] { background: white url(/banks.png) -240px -224px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Police Credit Union Ltd"] { background: white url(/banks.png) -288px -224px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="ORANGE CREDIT UNION LTD"] { background: white url(/banks.png) -336px -224px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="The Mac"] { background: white url(/banks.png) -384px -224px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Woolworths Team Bank"] { background: white url(/banks.png) -432px -224px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="People First and Heritage Bank"] { background: white url(/banks.png) -0px -256px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Easy Street"] { background: white url(/banks.png) -48px -256px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Maitland Mutual Limited"] { background: white url(/banks.png) -96px -256px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Great Southern Bank"] { background: white url(/banks.png) -144px -256px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="QBANK"] { background: white url(/banks.png) -192px -256px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Horizon Bank"] { background: white url(/banks.png) -240px -256px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="bankWAW"] { background: white url(/banks.png) -288px -256px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Hume Bank"] { background: white url(/banks.png) -336px -256px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Darling Downs Bank"] { background: white url(/banks.png) -384px -256px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="CBA - CommBiz"] { background: white url(/banks.png) -432px -256px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Bank of us"] { background: white url(/banks.png) -0px -288px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="TMCU"] { background: white url(/banks.png) -48px -288px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Australian Mutual Bank LTD"] { background: white url(/banks.png) -96px -288px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Bank of Queensland Limited"] { background: white url(/banks.png) -144px -288px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="BOQ Specialist"] { background: white url(/banks.png) -192px -288px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="DDH Graham"] { background: white url(/banks.png) -240px -288px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Virgin Money"] { background: white url(/banks.png) -288px -288px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Bank of China"] { background: white url(/banks.png) -336px -288px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="ANZ Plus"] { background: white url(/banks.png) -384px -288px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Unloan"] { background: white url(/banks.png) -432px -288px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Central West CUL"] { background: white url(/banks.png) -0px -320px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Heartland"] { background: white url(/banks.png) -48px -320px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Newcastle Permanent"] { background: white url(/banks.png) -96px -320px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="BNK Bank (Goldfields Money/BCHL)"] { background: white url(/banks.png) -144px -320px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Aussie Elevate"] { background: white url(/banks.png) -192px -320px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="AFG Home Loans Alpha"] { background: white url(/banks.png) -240px -320px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Connective Select"] { background: white url(/banks.png) -288px -320px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="NRMA Home Loans"] { background: white url(/banks.png) -336px -320px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Qantas Money Basic/Offset Home Loans"] { background: white url(/banks.png) -384px -320px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Tiimely Home"] { background: white url(/banks.png) -432px -320px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Tyro Banking"] { background: white url(/banks.png) -0px -352px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Solo by MYOB"] { background: white url(/banks.png) -48px -352px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Liberty Financial"] { background: white url(/banks.png) -96px -352px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Royal Automobile Club of Queensland (RACQ)"] { background: white url(/banks.png) -144px -352px / 480px 384px; font-size: 0; }
+.bank-icon[data-bank="Traditional Credit Union"] { background: white url(/banks.png) -192px -352px / 480px 384px; font-size: 0; }

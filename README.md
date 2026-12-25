@@ -2,33 +2,34 @@
 
 # Bank Rate Radar
 
-**Bank rates, straight from the banks.**
+Compare Australian home loans, savings accounts and term deposits using the rates banks publish through Consumer Data Right (CDR) APIs.
 
-Tracks Australian home-loan and savings rates straight from the banks' own
-**Consumer Data Right (CDR)** product APIs, stores every rate change, and
-serves comparisons through a small API.
+**[Try Bank Rate Radar](https://pcvaw5j25zdp2wkfwloe6i66tq0xdivl.lambda-url.ap-southeast-2.on.aws/)** · [API docs](https://pcvaw5j25zdp2wkfwloe6i66tq0xdivl.lambda-url.ap-southeast-2.on.aws/docs) · [Bank coverage and errors](https://pcvaw5j25zdp2wkfwloe6i66tq0xdivl.lambda-url.ap-southeast-2.on.aws/brands) · [How ranking works](docs/product-story.md)
 
-Every Australian bank must publish its products and rates through the CDR
-"product reference data" APIs. They're public and free, but hard to use
-across banks: each bank supports different API versions, names the same
-things differently, and mixes rates that look comparable but aren't. This
-project handles those differences and keeps a history, so you can ask
-*"what's the cheapest owner-occupied variable rate at 80% LVR?"* or
-*"which banks moved rates this week?"*
+## Which loans fit a 20% deposit?
 
-**Live (AWS Lambda, Sydney):** [rates page](https://pcvaw5j25zdp2wkfwloe6i66tq0xdivl.lambda-url.ap-southeast-2.on.aws/) · [API docs](https://pcvaw5j25zdp2wkfwloe6i66tq0xdivl.lambda-url.ap-southeast-2.on.aws/docs) ·
-[cheapest owner-occupied variable at 80% LVR](https://pcvaw5j25zdp2wkfwloe6i66tq0xdivl.lambda-url.ap-southeast-2.on.aws/rates?loan_purpose=OWNER_OCCUPIED&repayment_type=PRINCIPAL_AND_INTEREST&rate_type=VARIABLE&lvr=0.8) ·
-[rate changes this week](https://pcvaw5j25zdp2wkfwloe6i66tq0xdivl.lambda-url.ap-southeast-2.on.aws/changes?days=7). Refreshed daily from all 115 banks in the CDR Register (about 22,700 rates).
+Enter a **$750,000 property price** and a **$150,000 deposit** under **Home loans → Estimate repayments**. The browser calculates a $600,000 loan and sends only the 80% loan-to-value ratio (LVR) alongside the selected filters. Compare estimated monthly repayments and first-year interest, then open a result to check its conditions and rate history.
 
-```
-CDR Register ──► list of banks (115 brands)
-      │
-      ▼
-each bank's /banking/products ──► product details ──► normalise ──► Postgres
-   (version negotiation, paging,     (one row per rate, LVR band       rates + rate_changes
-    retries, per-bank isolation)      and balance tier)                     │
-                                                                            ▼
-                                                                  FastAPI: /rates /changes
+A 5% offer capped at 60% LVR should never outrank a qualifying 6% offer for this buyer. [Run the two-offer example](docs/product-story.md) to see why filtering before ranking matters.
+
+![A fictional $600,000 loan compared across two offers](docs/proof/loan-fit/desktop.png)
+
+## How have rates moved?
+
+The repository version supports multi-bank charts. In **Rate changes**, select a bank and an offer. Use **+ Add bank** to compare up to four offers across 12 weekly or monthly periods. Check the term, repayment type and tier before comparing. Red ▲ means the rate rose, green ▼ means it fell.
+
+![Three simulated home loans shown on a shared weekly timeline](docs/proof/compare-banks/desktop.png)
+
+Both screenshots use fictional rates. [Mobile view](docs/proof/compare-banks/mobile.png) · [Example with public API data](docs/proof/compare-banks/live-api.png)
+
+## Where the data comes from
+
+The daily job discovers brands through the CDR Register. The register listed 115 brands on 25 December 2026. Successful reads vary by day. Check the [status endpoint](https://pcvaw5j25zdp2wkfwloe6i66tq0xdivl.lambda-url.ap-southeast-2.on.aws/brands) for each bank's last read and any error.
+
+```text
+CDR Register → bank APIs → normalise products and tiers → current rates + changes
+                                                                ↓
+                           browser ← FastAPI ← SQLite on S3 (AWS) or PostgreSQL (Docker)
 ```
 
 ## What real bank data taught me
@@ -77,7 +78,7 @@ from the spec. Tests use saved responses and focused examples of bank wording.
 
 ```bash
 uv sync --all-extras
-uv run pytest                      # 62 tests, SQLite, no network
+uv run --all-extras pytest -q       # SQLite, no live bank requests
 docker compose up -d db api        # Postgres + API on :8000
 docker compose run --rm ingest --brands "CommBank,Westpac"
 open http://localhost:8000/docs
@@ -87,7 +88,7 @@ Without Docker, point `RADAR_DATABASE_URL` at any Postgres (or `sqlite:///radar.
 and run `uv run radar-ingest --brands CommBank,Westpac` and
 `uv run uvicorn bank_rate_radar.api:app`.
 
-## Deploy to AWS for about $0 a month
+## AWS deployment
 
 ```
 EventBridge Scheduler (6am Brisbane) ──► ingest Lambda ──► S3: radar.db (SQLite, versioned)
@@ -105,7 +106,7 @@ in Docker and CI.
 | Piece | Choice | Why |
 |---|---|---|
 | Database | SQLite object in S3, versioned, old versions kept 30 days | One writer a day; every upload is also a backup |
-| Ingest | Lambda, 15 min limit, retries off, stops early to save its work | All 115 banks take under 2 minutes; a timed-out run still uploads what it stored |
+| Ingest | Lambda, 15 min limit, retries off, stops early to save its work | Stops before the execution deadline to upload completed work |
 | API | Lambda function URL, read-only SQLite copy in `/tmp` | Checks S3 at most every 5 minutes; keeps serving its copy if S3 is unreachable |
 | Cost guard | AWS Budgets email at 50% of US$5, and on forecast over | Surprises show up early |
 | Logs | 14-day retention | Unlimited retention is the classic slow cost leak |
@@ -130,10 +131,12 @@ because a connected Vercel project would try to build the API without its data.
 | `GET /rates?loan_purpose=OWNER_OCCUPIED&repayment_type=PRINCIPAL_AND_INTEREST&rate_type=VARIABLE&lvr=0.8` | Cheapest matching home-loan rates at 80% LVR |
 | `GET /rates?rate_type=FIXED&term=P2Y` | 2-year fixed rates |
 | `GET /rates?category=TRANS_AND_SAVINGS_ACCOUNTS` | Highest savings rates (deposit rates only) |
-| `GET /changes?days=7` | Every rate that moved in the last week, in basis points |
+| `GET /changes?days=7` | Recent changes in basis points, subject to the result limit |
 | `GET /rates?include_restricted=false&one_per_product=true` | Exclude likely restricted offers and keep the best matching rate per brand and product name before applying `limit`. Defaults are `include_restricted=true` and `one_per_product=false`. |
 | `GET /rates?include_special=false` | Exclude special-purpose home loans before grouping and limiting. By default (`true`), matching loans carry a `purpose_note` label. Other rows return `null` for this field. |
 | `GET /rates/{key}/history` | One rate's full change history |
+| `GET /trend-products?brand_id={id}&category=RESIDENTIAL_MORTGAGES` | Active offers and tiers for a brand from `/brands` |
+| `GET /rates/{key}/history?interval=week` | Up to 12 period-end observations. Use `month` for monthly data |
 | `GET /brands` | Which banks were read, when, and any error |
 | `GET /` | The web page: home loans, savings, term deposits and rate changes |
 
@@ -159,7 +162,7 @@ uv run --group demo python demo/record.py --db radar.db
 
 ## Tests and CI
 
-- 62 tests: the CDR client (version negotiation, paging, retries), the
+- 63 pytest cases cover the CDR client (version negotiation, paging, retries), the
   normaliser on **real saved responses** from CommBank and ING, storage
   semantics, ingest-to-API end to end against a fake CDR, and the AWS Lambda
   handlers against a mocked S3 (moto).
@@ -180,11 +183,17 @@ uv run --group demo python demo/record.py --db radar.db
 - **LVR bands can be missing.** If neither the tier nor the product name gives
   a usable band, the rate matches any requested LVR.
 - **Comparison rates** are passed through as published and not recalculated.
+- **Estimates** assume a constant advertised rate for the first year and exclude fees. Interest-only figures cover interest payments during that period.
+- **History** carries forward the last known rate between changes. A flat line does not establish that every daily read succeeded. A single period appears as one point.
 
-## Next
+## Browser checks
 
-- A small front end with rate-change charts.
-- Alerts when a bank moves its rates.
+With Chrome installed, run these against local fixtures. They generate screenshots under `docs/proof/`.
+
+```sh
+uv run --group demo python demo/check_loan_fit.py
+uv run --group demo python demo/check_trends.py
+```
 
 Data: Australian Consumer Data Right product reference data, published by
 each bank. This project is independent and not affiliated with any bank.

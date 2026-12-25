@@ -29,6 +29,24 @@
     </nav>
 
     <section role="tabpanel" id="panel-loans" aria-labelledby="tab-loans">
+      <details class="row budget">
+        <summary>Estimate repayments with your budget</summary>
+        <form class="filters" id="budget">
+          <label>Property price (AUD)
+            <input id="price" type="number" min="1" max="999999999" placeholder="750000" required>
+          </label>
+          <label>Deposit (AUD)
+            <input id="deposit" type="number" min="0" max="999999999" placeholder="150000" required>
+          </label>
+          <label>Loan term (years)
+            <input id="years" type="number" min="1" max="40" value="30" required>
+          </label>
+          <button type="submit">Calculate</button>
+          <button type="reset">Clear</button>
+        </form>
+        <p class="hint">Enter whole dollars. Only the loan-to-value ratio (LVR) is sent for filtering.</p>
+      </details>
+      <p id="estimate" role="status"></p>
       <form class="filters" id="loan-filters">
         <label>Purpose
           <select name="loan_purpose">
