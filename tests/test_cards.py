@@ -46,6 +46,14 @@ def test_card_terms_and_net_values():
     assert.equal(value(zero, {mode:"foreign"}).net, 0);
     for (const amount of [0, -1, 1.5, NaN, Infinity, 100001]) assert.equal(value(zero, {amount}), null);
     for (const key of ["fee", "fx", "cap", "rule"]) assert.equal(value({...rewards, [key]:null}), null);
+    const state = {status:"unavailable", verified:"2026-12-25", attempted:"2027-01-23", fee:0, fx:2.5};
+    const current = checkedCard(zero, state, "2027-01-23");
+    assert(current.warning && !current.paused);
+    assert.equal(value(current, {mode:"foreign"}).charges, 240);
+    assert(checkedCard(zero, state, "2027-01-24").paused);
+    assert(checkedCard(zero, {...state, status:"conflict"}, "2027-01-23").paused);
+    assert(checkedCard(zero, undefined, "2027-01-23").paused);
+    assert(!checkedCard(hsbc, {...state, verified:"2027-01-23", fx:0}, "2027-01-24").paused);
     assert(currentReview("2026-12-25", "2027-01-23"));
     for (const date of [null, "", "unknown", "2026-12-25", "2027-01-25", "2026-02-30"])
       assert(!currentReview(date, "2027-01-24"));

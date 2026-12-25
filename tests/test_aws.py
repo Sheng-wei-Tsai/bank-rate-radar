@@ -8,7 +8,7 @@ from moto import mock_aws
 from test_ingest_and_api import REGISTER, fake_cdr
 
 from bank_rate_radar import aws
-from bank_rate_radar.api import app, get_engine
+from bank_rate_radar.api import app, get_card_states, get_engine
 from bank_rate_radar.config import get_settings
 
 BUCKET, KEY = "radar-test", "radar.db"
@@ -26,6 +26,7 @@ def s3(monkeypatch):
         yield client
     get_settings.cache_clear()
     app.dependency_overrides.pop(get_engine, None)
+    app.dependency_overrides.pop(get_card_states, None)
 
 
 def run_ingest(s3, tmp_path, **kw):
@@ -97,3 +98,31 @@ def test_api_keeps_serving_its_copy_if_s3_is_unreachable(s3, tmp_path):
 
     snapshot.s3 = type("Down", (), {"head_object": staticmethod(boom)})()
     assert handler(url_event("/health"), None)["statusCode"] == 200
+
+
+def test_daily_card_object_and_no_api_resurrection(s3, monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from bank_rate_radar import card_terms
+
+    aws.build_api_handler(aws.Snapshot(s3, BUCKET, KEY, tmp_path / "ro.db"))
+
+    async def offline(client, key):
+        return None
+
+    monkeypatch.setattr(card_terms, "fetch", offline)
+    client = TestClient(app)
+    assert client.get("/card-terms").status_code == 503
+    aws.refresh_cards(s3, BUCKET)
+    response = client.get("/card-terms")
+    assert response.headers["cache-control"] == "no-store"
+    data = response.json()
+    assert data["zero"]["status"] == "unavailable"
+    data["zero"]["status"] = "conflict"
+    data["basic"]["verified"] = "invalid"
+    s3.put_object(Bucket=BUCKET, Key=card_terms.KEY, Body=json.dumps(data))
+    aws.refresh_cards(s3, BUCKET)
+    data = client.get("/card-terms").json()
+    assert "basic" not in data and data["zero"]["status"] == "conflict"
+    s3.put_object(Bucket=BUCKET, Key=card_terms.KEY, Body=b"corrupt")
+    assert client.get("/card-terms").status_code == 503

@@ -274,7 +274,7 @@ body:has(#tab-cards[aria-selected="true"]) .top h1 span:last-child { display: in
 
 #card-results article { display: grid; grid-template-columns: 156px minmax(0, 1fr); column-gap: 22px; }
 #card-results article img {
-  grid-row: 1 / 5; align-self: center; width: 100%; height: auto; object-fit: contain;
+  grid-row: 1 / 6; align-self: center; width: 100%; height: auto; object-fit: contain;
   filter: drop-shadow(0 5px 5px rgb(0 0 0 / 14%));
 }
 @media (max-width: 640px) {

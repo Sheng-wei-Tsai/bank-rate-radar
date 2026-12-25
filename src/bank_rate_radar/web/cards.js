@@ -1,7 +1,6 @@
 "use strict";
 
-// Review the complete set together. Never extend this date on a partial review.
-const reviewed = "2026-12-25";
+let cardStates;
 const colesSources = {
   "Reward terms": "https://www.coles.com.au/content/dam/coles/coles-financial-services/credit-cards/documents-and-forms/pdfs/coles-mastercard-rewards-terms-and-conditions.pdf",
   "Redemption": "https://help.flybuys.com.au/hc/en-gb/articles/11340820347663-Are-there-any-terms-and-conditions-that-apply-to-using-my-Flybuys-Dollars",
@@ -9,15 +8,15 @@ const colesSources = {
 const products = [
   {
     image: "hsbc", name: "HSBC Everyday Global", type: "Debit", fee: 0, fx: 0, rule: "tap",
-    terms: "2% on eligible AUD taps under $100, up to $50/month. Deposit $2,000 or more before the last business day each month to stay eligible. Australian merchant or processor required. Business, gambling and government payments excluded.",
+    terms: "2% on eligible linked Visa Debit AUD taps under $100, up to $50/month. Deposit $2,000 or more before the last business day each month to stay eligible. Australian merchant or processor required. Business, gambling and government payments excluded.",
     sources: {
       "Account fees": "https://www.hsbc.com.au/accounts/products/everyday-global/",
-      "Everyday Extras": "https://www.hsbc.com.au/calculators/everyday-extras-calculator/",
+      "Cashback terms": "https://www.hsbc.com.au/content/dam/hsbc/au/docs/accounts/transaction-savings-terms-and-conditions.pdf",
     },
   },
   {
     image: "zero", name: "Bankwest Zero Platinum Mastercard", type: "Credit", fee: 0, fx: 0, rule: "zero",
-    terms: "Platinum tier only. No minimum spend for the fee savings. No rewards counted. Cash advances can incur fees and interest.",
+    terms: "Platinum tier only. No rewards counted. Cash advances can incur fees and interest.",
     sources: {"Card fees": "https://www.bankwest.com.au/credit-cards/no-annual-fee"},
   },
   {
@@ -69,38 +68,77 @@ function cardValue(card, {mode, amount, count, coles, tap}) {
   return {points, reward, charges, net: reward - fee - charges};
 }
 
+function checkedCard(product, state, today) {
+  const paused = message => ({...product, paused: true, message});
+  if (!state) return paused("Check unavailable");
+  const {verified, attempted, status, fee, fx} = state;
+  const dates = `Verified ${verified}` + (attempted ? ` · Last attempt ${attempted}` : "");
+  if (status === "conflict") return paused(`Terms changed or could not be matched · ${dates}`);
+  if (!currentReview(verified, today)) return paused(`Review expired or invalid · ${dates}`);
+  if (fee !== product.fee || !Number.isFinite(fx) || fx < 0 || fx > 10 ||
+      (product.rule !== "zero" && fx !== product.fx) ||
+      !["manual", "verified", "unavailable"].includes(status) ||
+      (status === "manual" ? attempted !== null : !currentReview(attempted, today) || attempted < verified) ||
+      (status === "verified" && attempted !== verified)) return paused("Invalid check");
+  const warning = status === "unavailable" ? "Incomplete check" :
+    status === "manual" ? "Manual review" : Date.parse(today) - Date.parse(verified) > 86400000 ? "Check overdue" : "";
+  return {...product, fee, fx, message: warning ? warning + " · " + dates : dates, warning};
+}
+
+let fetchingCards = false;
+async function loadCards() {
+  if (fetchingCards) return;
+  fetchingCards = true;
+  try {
+    const response = await fetch("/card-terms", {cache: "no-store", signal: AbortSignal.timeout(8000)});
+    if (!response.ok) throw new Error();
+    cardStates = await response.json() || {};
+  } catch {
+    cardStates = {};
+  } finally {
+    fetchingCards = false;
+    renderCards();
+  }
+}
+
 function renderCards() {
   const mode = $("#purchase").value;
   const today = new Date().toLocaleDateString("sv-SE", {timeZone: "Australia/Brisbane"});
   const output = $("#card-results");
-  $("#review-date").textContent = `Four Australian cards · Issuer review date ${reviewed} · Budgets stay on this device`;
+  $("#review-date").textContent = `Individual issuer checks · Estimates pause after 30 days without verification · Budgets stay on this device`;
   $("#frequency").textContent = mode === "travel" ? "Purchases per trip" : "Purchases per month";
   $("#tap").parentElement.hidden = mode !== "groceries";
   $("#coles").parentElement.hidden = !["groceries", "local"].includes(mode);
   $("#scenario-note").textContent = scenarios[mode][2];
-  if (!currentReview(reviewed, today)) {
-    output.replaceChildren(el("p", {}, "Terms need review. Estimates paused until all issuer terms are checked again."),
-      ...products.map(card => el("p", {}, el("a", {href: Object.values(card.sources)[0]}, card.name))));
+  if (!cardStates) {
+    output.textContent = "Loading issuer checks…";
+    loadCards();
     return;
   }
   const input = {mode, amount: $("#amount").valueAsNumber, count: $("#count").valueAsNumber,
     coles: $("#coles").checked, tap: $("#tap").checked};
-  const rows = products.map(card => ({card, value: cardValue(card, input)}));
-  if (rows.some(row => !row.value)) {
+  const rows = products.map(product => {
+    const card = checkedCard(product, cardStates[product.image], today);
+    return {card, value: card.paused ? null : cardValue(card, input)};
+  });
+  if (rows.some(row => !row.card.paused && !row.value)) {
     output.textContent = "Estimate unavailable. Use whole dollars ($1–100,000) and 1–500 purchases.";
     return;
   }
   const money = n => n.toLocaleString("en-AU", {style: "currency", currency: "AUD"});
   const total = input.amount * input.count * (mode === "travel" ? 1 : 12);
-  output.replaceChildren(el("h3", {}, `Annual net value on ${money(total)} of spending`),
-    el("p", {class: "hint"}, "Highest estimate first. Equal values tie. One month equals one statement. Coles excludes BPAY, business and government payments. Every 2,000 points converts to $10 in Flybuys Dollars at participating retailers. Leftover points count as $0."));
-  for (const {card, value} of rows.sort((a, b) => b.value.net - a.value.net)) {
-    const kind = card.cap ? `from ${value.points.toLocaleString("en-AU")} points` : "cashback";
+  const active = rows.filter(row => row.value);
+  output.replaceChildren(el("h3", {}, active.length ? `Annual net value on ${money(total)} of spending` : "Estimates paused"),
+    active.length ? el("p", {class: "hint"}, "Highest estimate first. Equal values tie. One month equals one statement.") : null);
+  for (const {card, value} of rows.sort((a, b) => (b.value?.net ?? -Infinity) - (a.value?.net ?? -Infinity))) {
+    const kind = card.cap && value ? `from ${value.points.toLocaleString("en-AU")} points` : "cashback";
     output.append(el("article", {class: "row"},
       el("img", {src: `/card-${card.image}.png`, alt: "", width: 156, height: 100}),
-      el("h4", {}, card.name, el("strong", {class: value.net < 0 ? "negative" : ""}, money(value.net))),
-      el("p", {}, `${card.type} · ${money(value.reward)} ${kind} − $${card.fee} annual fee − ${money(value.charges)} FX (${card.fx}%)`),
-      el("p", {class: "hint"}, card.terms),
+      el("h4", {}, card.name, el("strong", {class: !value || value.net < 0 ? "negative" : ""}, value ? money(value.net) : "Paused")),
+      el("p", {class: !value ? "negative" : card.warning ? "warning-text" : "hint"}, card.message),
+      value ? el("p", {}, `${card.type} · ${money(value.reward)} ${kind} − $${card.fee} annual fee − ${money(value.charges)} FX (${card.fx}%)`) : null,
+      value ? el("p", {class: "hint"}, card.terms + (card.cap ?
+        " Excludes BPAY, business and government payments. 2,000 points = $10 Flybuys Dollars at participating retailers. Leftover points count as $0." : "")) : null,
       el("div", {}, ...Object.entries(card.sources).map(([label, href]) => el("a", {href, target: "_blank", rel: "noopener noreferrer"}, label)))));
   }
 }
@@ -115,7 +153,11 @@ if (typeof document !== "undefined") {
     }
     renderCards();
   });
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && !$("#panel-cards").hidden) renderCards();
-  });
+  function refreshVisible() {
+    if (!document.hidden && !$("#panel-cards").hidden) loadCards();
+    else cardStates = undefined;
+  }
+  document.addEventListener("visibilitychange", refreshVisible);
+  window.addEventListener("pageshow", refreshVisible);
+  setInterval(refreshVisible, 5 * 60 * 1000);
 }

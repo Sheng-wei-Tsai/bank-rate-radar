@@ -63,7 +63,9 @@ Resources:
             Statement:
               - Effect: Allow
                 Action: [s3:GetObject, s3:PutObject]
-                Resource: !Sub "${DataBucket.Arn}/radar.db"
+                Resource:
+                  - !Sub "${DataBucket.Arn}/radar.db"
+                  - !Sub "${DataBucket.Arn}/card-terms.json"
               # ListBucket turns a missing object into 404 (first run) instead of 403.
               - Effect: Allow
                 Action: s3:ListBucket
@@ -151,7 +153,9 @@ Resources:
             Statement:
               - Effect: Allow
                 Action: s3:GetObject
-                Resource: !Sub "${DataBucket.Arn}/radar.db"
+                Resource:
+                  - !Sub "${DataBucket.Arn}/radar.db"
+                  - !Sub "${DataBucket.Arn}/card-terms.json"
               - Effect: Allow
                 Action: s3:ListBucket
                 Resource: !GetAtt DataBucket.Arn
