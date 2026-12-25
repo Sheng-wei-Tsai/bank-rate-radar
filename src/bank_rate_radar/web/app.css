@@ -251,3 +251,36 @@ h1 { margin: 0; font-size: clamp(1.75rem, 5vw, 2.5rem); line-height: 1.15; lette
 .bank-icon[data-bank="Liberty Financial"] { background: white url(/banks.png) -96px -352px / 480px 384px; font-size: 0; }
 .bank-icon[data-bank="Royal Automobile Club of Queensland (RACQ)"] { background: white url(/banks.png) -144px -352px / 480px 384px; font-size: 0; }
 .bank-icon[data-bank="Traditional Credit Union"] { background: white url(/banks.png) -192px -352px / 480px 384px; font-size: 0; }
+
+#tab-cards { grid-column: 1 / -1; }
+#panel-cards h2, #panel-cards h3, #panel-cards p { margin: 0 0 8px; }
+#card-input > label:not(.restricted) { flex: 1 1 145px; min-width: 0; }
+#card-input > label:first-child { flex-basis: 260px; }
+#card-input input[type=number], #card-input select {
+  min-width: 0; width: 100%; padding: 8px; font: inherit; color: var(--ink);
+  background: var(--card); border: 1px solid var(--line); border-radius: 8px; min-height: 40px;
+}
+#card-results { margin: 18px 0; }
+#card-results article { padding: 14px 16px; margin-bottom: 10px; }
+#card-results h4 { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px; margin: 0 0 6px; }
+#card-results strong, #panel-cards a { color: var(--accent); }
+#card-results strong { font-variant-numeric: tabular-nums; font-size: 1.15rem; }
+#card-results .negative { color: var(--error); }
+#card-results a { margin-right: 14px; font-size: .875rem; }
+
+.top h1 span:last-child { display: none; }
+body:has(#tab-cards[aria-selected="true"]) .top :is(h1 span:first-child, .lede, .status) { display: none; }
+body:has(#tab-cards[aria-selected="true"]) .top h1 span:last-child { display: inline; }
+
+#card-results article { display: grid; grid-template-columns: 156px minmax(0, 1fr); column-gap: 22px; }
+#card-results article img {
+  grid-row: 1 / 5; align-self: center; width: 100%; height: auto; object-fit: contain;
+  filter: drop-shadow(0 5px 5px rgb(0 0 0 / 14%));
+}
+@media (max-width: 640px) {
+  #card-results article { grid-template-columns: 32% minmax(0, 1fr); column-gap: 12px; }
+  #card-results article img { grid-row: 1; }
+  #card-results article h4 { flex-direction: column; justify-content: center; line-height: 1.25; }
+  #card-results article :is(p, div) { grid-column: 1 / -1; }
+  #card-results article p:first-of-type { margin-top: 10px; }
+}

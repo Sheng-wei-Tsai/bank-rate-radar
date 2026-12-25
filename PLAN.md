@@ -18,3 +18,8 @@ The local icon sheet uses 101 CDR register logoUri images, 13 bank site icons (i
 - When an LVR is requested, prioritise known matching bands ahead of unknown limits BEFORE grouping and limiting, preserve rate sorting within each group. Clearly distinguish unknown eligibility, inferred limits and bank tiers in the UI. Never promise approval. Keep savings and unfiltered queries unchanged.
 - Show prominent stale or unknown last-seen notices in ranked offers using Brisbane dates, daily refresh at 06:00 local. Avoid false stale before expected refresh. Explain grouping in the existing English UI. Add targeted regression tests and use existing demo tools if helpful.
 - No deployment, remote changes, account access, live ingest, further agents, PM actions or handoff edits. Leave changes for Codex to review, test, capture screenshots and commit.
+
+# Australian cards
+1. Check issuer terms and record dated purchase rules and sources locally.
+2. Add a Cards tab comparing annual net value for groceries, local and foreign online purchases and travel. Keep budgets in the browser and omit unverified or expired estimates.
+3. Test limits, fees, eligibility and freshness. Run lint, pytest and Chrome desktop/mobile checks with synthetic budgets.
