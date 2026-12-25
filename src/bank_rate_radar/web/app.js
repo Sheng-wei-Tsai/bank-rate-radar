@@ -293,6 +293,7 @@ function selectTab(tab) {
     $(`#${t.getAttribute("aria-controls")}`).hidden = !on;
   }
   const name = tab.id.replace("tab-", "");
+  if (name === "cards") return renderCards();
   if (name === "changes") initTrends();
   // Load on first visit, and again whenever the last load (first or after a filter change) failed.
   if (!loaded.has(name) || $(`#${name} .error`)) {
