@@ -51,3 +51,12 @@ def test_card_terms_and_net_values():
       assert(!currentReview(date, "2027-01-24"));
     """
     subprocess.run(["node", "-e", js + checks], check=True)
+
+
+@pytest.mark.parametrize("key", ["hsbc", "zero", "basic", "rewards"])
+def test_card_art_is_available_locally(key):
+    client = TestClient(app)
+    assert f'image: "{key}"' in client.get("/cards.js").text
+    image = client.get(f"/card-{key}.png")
+    assert image.headers["content-type"] == "image/png"
+    assert image.content.startswith(b"\x89PNG\r\n\x1a\n")

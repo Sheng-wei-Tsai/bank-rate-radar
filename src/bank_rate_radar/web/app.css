@@ -271,3 +271,16 @@ h1 { margin: 0; font-size: clamp(1.75rem, 5vw, 2.5rem); line-height: 1.15; lette
 .top h1 span:last-child { display: none; }
 body:has(#tab-cards[aria-selected="true"]) .top :is(h1 span:first-child, .lede, .status) { display: none; }
 body:has(#tab-cards[aria-selected="true"]) .top h1 span:last-child { display: inline; }
+
+#card-results article { display: grid; grid-template-columns: 156px minmax(0, 1fr); column-gap: 22px; }
+#card-results article img {
+  grid-row: 1 / 5; align-self: center; width: 100%; height: auto; object-fit: contain;
+  filter: drop-shadow(0 5px 5px rgb(0 0 0 / 14%));
+}
+@media (max-width: 640px) {
+  #card-results article { grid-template-columns: 32% minmax(0, 1fr); column-gap: 12px; }
+  #card-results article img { grid-row: 1; }
+  #card-results article h4 { flex-direction: column; justify-content: center; line-height: 1.25; }
+  #card-results article :is(p, div) { grid-column: 1 / -1; }
+  #card-results article p:first-of-type { margin-top: 10px; }
+}
