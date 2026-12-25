@@ -2,7 +2,7 @@
 
 # Bank Rate Radar
 
-Compare Australian home loans, savings accounts and term deposits using the rates banks publish through Consumer Data Right (CDR) APIs.
+Compare Australian home loans against your deposit, track savings and term deposit rates, or estimate what a card could earn on your weekly shop. Rates come from public Consumer Data Right (CDR) APIs.
 
 **[Try Bank Rate Radar](https://pcvaw5j25zdp2wkfwloe6i66tq0xdivl.lambda-url.ap-southeast-2.on.aws/)** · [API docs](https://pcvaw5j25zdp2wkfwloe6i66tq0xdivl.lambda-url.ap-southeast-2.on.aws/docs) · [Bank coverage and errors](https://pcvaw5j25zdp2wkfwloe6i66tq0xdivl.lambda-url.ap-southeast-2.on.aws/brands) · [How ranking works](docs/product-story.md)
 
@@ -16,11 +16,21 @@ A 5% offer capped at 60% LVR should never outrank a qualifying 6% offer for this
 
 ## How have rates moved?
 
-The repository version supports multi-bank charts. In **Rate changes**, select a bank and an offer. Use **+ Add bank** to compare up to four offers across 12 weekly or monthly periods. Check the term, repayment type and tier before comparing. Red ▲ means the rate rose, green ▼ means it fell.
+In **Rate changes**, select a bank and an offer. Use **+ Add bank** to compare up to four offers across 12 weekly or monthly periods. Check the term, repayment type and tier before comparing. Red ▲ means the rate rose, green ▼ means it fell.
 
 ![Three simulated home loans shown on a shared weekly timeline](docs/proof/compare-banks/desktop.png)
 
 Both screenshots use fictional rates. [Mobile view](docs/proof/compare-banks/mobile.png) · [Example with public API data](docs/proof/compare-banks/live-api.png)
+
+## Why does each card have two dates?
+
+Which card would I use for groceries? I could look up the fees for two Coles cards through the bank's API, but I couldn't verify how many Flybuys points I'd earn on the same weekly shop. That put me in a bind. A successful API call could make an old estimate look current.
+
+That's why you'll see two dates under **Cards**. **Last attempt** tells you when the job ran. **Verified** only moves forward after a full check. HSBC and Bankwest can pass automatically. Coles still needs a manual rewards review.
+
+A mismatch pauses that card immediately. When the job can't reach a source, you can still see the last estimate until it's 30 days old, along with a warning that the check was incomplete.
+
+[See a paused card on mobile](docs/proof/card-refresh/mobile-simulated.png) · [Check the sources and limits](docs/proof/card-refresh/README.md) · [Read the tests](tests/test_card_terms.py)
 
 ## Where the data comes from
 
@@ -108,6 +118,7 @@ in Docker and CI.
 | Database | SQLite object in S3, versioned, old versions kept 30 days | One writer a day; every upload is also a backup |
 | Ingest | Lambda, 15 min limit, retries off, stops early to save its work | Stops before the execution deadline to upload completed work |
 | API | Lambda function URL, read-only SQLite copy in `/tmp` | Checks S3 at most every 5 minutes; keeps serving its copy if S3 is unreachable |
+| Card terms | The daily Lambda writes a separate private `card-terms.json` in S3 | The API reads it on request. Run the first ingest after deployment to populate it. |
 | Cost guard | AWS Budgets email at 50% of US$5, and on forecast over | Surprises show up early |
 | Logs | 14-day retention | Unlimited retention is the classic slow cost leak |
 
