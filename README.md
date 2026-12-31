@@ -6,6 +6,8 @@ Compare Australian home loans against your deposit, track savings and term depos
 
 **[Try Bank Rate Radar](https://pcvaw5j25zdp2wkfwloe6i66tq0xdivl.lambda-url.ap-southeast-2.on.aws/)** · [API docs](https://pcvaw5j25zdp2wkfwloe6i66tq0xdivl.lambda-url.ap-southeast-2.on.aws/docs) · [Bank coverage and errors](https://pcvaw5j25zdp2wkfwloe6i66tq0xdivl.lambda-url.ap-southeast-2.on.aws/brands) · [How ranking works](docs/product-story.md)
 
+[Run locally](#run-it) · [AWS deployment](#aws-deployment) · [Tests and CI](#tests-and-ci) · [Known limitations](#known-limitations)
+
 ## Which loans fit a 20% deposit?
 
 Enter a **$750,000 property price** and a **$150,000 deposit** under **Home loans → Estimate repayments**. The browser calculates a $600,000 loan and sends only the 80% loan-to-value ratio (LVR) alongside the selected filters. Compare estimated monthly repayments and first-year interest, then open a result to check its conditions and rate history.
